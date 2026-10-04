@@ -17,8 +17,8 @@ for path in files:
     refs.append(ref)
     builds.append(add('build:'+str(path), f'isa = PBXBuildFile; fileRef = {ref};'))
 resource_builds = []
-for path in sorted(Path('Resources/Sounds').glob('*')):
-    ref = add(str(path), f'isa = PBXFileReference; lastKnownFileType = {"audio.wav" if path.suffix == ".wav" else "text"}; path = {q(str(path))}; sourceTree = SOURCE_ROOT;')
+for path in sorted(Path('Resources/Sounds').glob('*')) + sorted(Path('Resources/Achievements').glob('*.png')):
+    ref = add(str(path), f'isa = PBXFileReference; lastKnownFileType = {"audio.wav" if path.suffix == ".wav" else "image.png" if path.suffix == ".png" else "text"}; path = {q(str(path))}; sourceTree = SOURCE_ROOT;')
     refs.append(ref)
     resource_builds.append(add('build:'+str(path), f'isa = PBXBuildFile; fileRef = {ref};'))
 resources=add('resources',f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(resource_builds)},); runOnlyForDeploymentPostprocessing = 0;')

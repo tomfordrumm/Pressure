@@ -1,0 +1,36 @@
+{
+  "enabled": true,
+  "auth_enabled": true,
+  "schema": {
+    "entities": [
+      {
+        "name": "profiles",
+        "access": {
+          "read": "server",
+          "write": "server"
+        },
+        "fields": [
+          {
+            "name": "payload",
+            "type": "json",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "devices",
+        "access": {
+          "read": "server",
+          "write": "server"
+        },
+        "fields": [
+          {
+            "name": "payload",
+            "type": "json",
+            "required": true
+          }
+        ]
+      }
+    ]
+  }
+}

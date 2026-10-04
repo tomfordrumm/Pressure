@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var termination: TerminationSession?
     private var targetName = ""
     private let sounds = SoundController()
+    private let leaderboard = LeaderboardController(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pressure"))
+    private let achievements = AchievementController(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pressure"))
     private var observers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification:Notification) {
@@ -35,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status.button?.target = self; status.button?.action = #selector(toggle)
         popover.contentViewController = panel; popover.behavior = .transient
         popover.contentSize = LoadPanel.size
+        achievements.window.onLeaderboard = { [weak self] in self?.leaderboard.show() }
+        achievements.onInterval = { [weak self] in self?.leaderboard.accept($0) }
+        panel.onAchievements = { [weak self] in self?.popover.performClose(nil); self?.achievements.show() }
         panel.onTerminate = { [weak self] reading, force in self?.terminate(reading, force: force) }
         panel.configureSound(muted: sounds.settings.muted, pack: sounds.settings.pack)
         panel.onSoundChanged = { [weak self] muted, pack in self?.sounds.settingsChanged(muted:muted,pack:pack) }
@@ -58,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in self?.toggle() }
     }
     private func invalidate() {
-        sounds.reset()
+        sounds.reset(); achievements.interrupt(); leaderboard.interrupt()
         epoch += 1; snapshot = nil; assessment = nil; evaluator.reset()
         worker.async { [collector] in collector.reset() }
         render()
@@ -76,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard self.epoch == token, !self.sleeping else { return }
                 self.snapshot = result
                 self.assessment = self.evaluator.evaluate(result,now:Collector.now)
+                self.achievements.consume(result,assessment:self.assessment,now:Collector.now)
                 self.loggedStale = false
                 if let log = self.diagnosticLog {
                     let recordedAssessment = self.assessment
@@ -92,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let now = Collector.now
         if snapshot?.isStale(now:now) == true {
             if !loggedStale { logEvent("stale"); loggedStale = true }
-            assessment = nil; evaluator.reset(); sounds.reset()
+            assessment = nil; evaluator.reset(); sounds.reset(); achievements.interrupt(); leaderboard.interrupt()
         }
         termination?.poll(now:now)
         if let state = termination?.state { panel.showActionStatus(actionMessage(state)) }
@@ -146,10 +152,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification:Notification) {
         logEvent("stop")
         logQueue.sync {}
+        achievements.flush(); leaderboard.interrupt(); leaderboard.flush()
         sounds.reset()
         timer?.invalidate(); observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
     }
 }
+let application = NSApplication.shared
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.run()

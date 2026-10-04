@@ -7,5 +7,6 @@ let package = Package(name: "Pressure", platforms: [.macOS(.v14)], products: [
     .target(name: "PressureCore", dependencies: ["CPressure"]),
     .target(name: "PressureUI", dependencies: ["PressureCore"]),
     .executableTarget(name: "PressureProbe", dependencies: ["PressureCore"]),
+    .executableTarget(name: "PressureAchievementPreview", dependencies: ["PressureCore", "PressureUI"], path: "Tests/AchievementPreview"),
     .testTarget(name: "PressureCoreTests", dependencies: ["PressureCore", "PressureUI"])
 ])

@@ -88,7 +88,7 @@ private final class MetricCard: NSView {
 }
 
 public final class LoadPanel: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    public static let size = NSSize(width:440,height:680)
+    public static let size = NSSize(width:440,height:716)
     public let language: InterfaceLanguage
     private let heading = NSTextField(labelWithString: "")
     private let reason = NSTextField(wrappingLabelWithString: "")
@@ -108,6 +108,8 @@ public final class LoadPanel: NSViewController, NSTableViewDataSource, NSTableVi
     private let empty = NSTextField(wrappingLabelWithString: "")
     public let table = NSTableView()
     private var apps: [AppReading] = []
+    public var onAchievements: (() -> Void)?
+    @objc private func openAchievements() { onAchievements?() }
     public var onTerminate: ((AppReading, Bool) -> Void)?
     public var onSoundPreview: ((SoundEvent) -> Void)?
     private let preview = NSPopUpButton(frame:.zero,pullsDown:true)
@@ -174,6 +176,7 @@ public final class LoadPanel: NSViewController, NSTableViewDataSource, NSTableVi
         ])
         heading.font = .systemFont(ofSize:19,weight:.semibold)
         stack.addArrangedSubview(heading)
+        let achievements=NSButton(title:text("Achievements…", "Достижения…"),target:self,action:#selector(openAchievements)); achievements.bezelStyle = .rounded; stack.addArrangedSubview(achievements)
         reason.font = .systemFont(ofSize:13); stack.addArrangedSubview(reason)
         state.font = .systemFont(ofSize:11); state.textColor = .secondaryLabelColor; stack.addArrangedSubview(state)
         cpuCard = MetricCard("CPU"); gpuCard = MetricCard("GPU")

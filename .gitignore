@@ -12,3 +12,6 @@ xcuserdata/
 *.key
 *.jsonl
 output/
+
+__pycache__/
+*.pyc
