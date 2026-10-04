@@ -15,6 +15,10 @@ public final class LeaderboardController {
   private var request: (String, [String: Any]?, String?) async throws -> [String: Any] = {
     try await PressureAPI.request($0, body: $1, token: $2)
   }
+  private var readSecret: (String) -> String? = { PressureKeychain.read($0) }
+  private var writeSecret: (String?, String) throws -> Void = {
+    try PressureKeychain.write($0, account: $1)
+  }
   private var renderUpdates = true
   var isRefreshing: Bool { busy }
   private func render() { if renderUpdates { window.render() } }
@@ -23,6 +27,7 @@ public final class LeaderboardController {
   init(
     directory: URL, state: LeaderboardOutbox, token: String?,
     now: @escaping () -> Double,
+    renderUpdates: Bool = false, language: InterfaceLanguage = InterfaceLanguage(),
     request: @escaping (String, [String: Any]?, String?) async throws -> [String: Any]
   ) {
     file = directory.appendingPathComponent("leaderboard-outbox.json")
@@ -30,7 +35,11 @@ public final class LeaderboardController {
     self.token = token
     self.now = now
     self.request = request
-    renderUpdates = false
+    self.renderUpdates = renderUpdates
+    self.language = language
+    var secrets: [String: String] = [:]
+    readSecret = { secrets[$0] }
+    writeSecret = { value, account in secrets[account] = value }
     if let draft = self.state.draft {
       self.state.packets.append(draft)
       self.state.draft = nil
@@ -40,17 +49,17 @@ public final class LeaderboardController {
   private var retryRead = false
   private var timer: Timer?
   private var lastRead: Date?
-  public lazy var window = LeaderboardWindow(controller: self)
+  public lazy var window = LeaderboardWindow(controller: self, language: language)
   public var participating: Bool { state.participating }
   public var category: String { state.category }
   public var nickname: String { state.nickname }
-  public var recoveryCode: String { PressureKeychain.read("recovery") ?? "" }
+  public var recoveryCode: String { readSecret("recovery") ?? "" }
   public private(set) var message = ""
   public private(set) var rows: [[String: Any]] = []
   public private(set) var own: [String: Any]?
   public private(set) var season: Date?
   public var track = "load", period = "current"
-  private let language = InterfaceLanguage()
+  private var language = InterfaceLanguage()
   public init(directory: URL) {
     file = directory.appendingPathComponent("leaderboard-outbox.json")
     let device = PressureKeychain.read("device") ?? UUID().uuidString.lowercased()
@@ -71,8 +80,8 @@ public final class LeaderboardController {
         state.participating = false
       }
     }
-    token = PressureKeychain.read("session")
-    if PressureKeychain.read("consent") != "on" { state.participating = false }
+    token = readSecret("session")
+    if readSecret("consent") != "on" { state.participating = false }
     timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
       self?.refresh()
     }
@@ -177,13 +186,13 @@ public final class LeaderboardController {
         guard let session = auth["token"] as? String else {
           throw PressureAPI.Failure(status: 0, code: "invalid_session")
         }
-        try PressureKeychain.write(session, account: "session")
+        try writeSecret(session, "session")
         token = session
         if !recovery.isEmpty {
           let r = try await request(
             "/index.php?action=recover", ["recoveryCode": recovery], session)
           if let c = r["recoveryCode"] as? String {
-            try PressureKeychain.write(c, account: "recovery")
+            try writeSecret(c, "recovery")
           }
         }
         guard epoch == generation else { return }
@@ -199,10 +208,10 @@ public final class LeaderboardController {
           ], session)
         guard epoch == generation else { return }
         if let c = r["recoveryCode"] as? String {
-          try PressureKeychain.write(c, account: "recovery")
+          try writeSecret(c, "recovery")
         }
-        try PressureKeychain.write(state.device, account: "device")
-        try PressureKeychain.write("on", account: "consent")
+        try writeSecret(state.device, "device")
+        try writeSecret("on", "consent")
         state.participating = true
         state.nickname = nickname
         state.hardware = hardware
@@ -365,7 +374,7 @@ public final class LeaderboardController {
       do {
         let r = try await request("/index.php?action=recovery-code", [:], token)
         if let code = r["recoveryCode"] as? String {
-          try PressureKeychain.write(code, account: "recovery")
+          try writeSecret(code, "recovery")
         }
         window.displayRecovery()
       } catch {
@@ -375,7 +384,7 @@ public final class LeaderboardController {
     }
   }
   public func stopSharing() {
-    do { try PressureKeychain.write("off", account: "consent") } catch {
+    do { try writeSecret("off", "consent") } catch {
       message = language.text(
         "Could not save participation preference in Keychain.",
         "Не удалось сохранить выбор участия в Связке ключей.")
@@ -399,8 +408,8 @@ public final class LeaderboardController {
       do {
         _ = try await request("/index.php?action=leave", [:], token)
         _ = try? await request("/api/auth/logout", [:], token)
-        try PressureKeychain.write(nil, account: "session")
-        try PressureKeychain.write(nil, account: "recovery")
+        try writeSecret(nil, "session")
+        try writeSecret(nil, "recovery")
         self.token = nil
         rows = []
         own = nil

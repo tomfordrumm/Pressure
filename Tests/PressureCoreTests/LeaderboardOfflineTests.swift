@@ -165,4 +165,36 @@ final class LeaderboardOfflineTests: XCTestCase {
     XCTAssertFalse(controller.isRefreshing)
     XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
   }
+  func testIsolatedSessionCanJoinAndLeaveWithoutProductionCredentials() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    var calls: [String] = []
+    let controller = LeaderboardController(
+      directory: directory, state: state, token: nil, now: { 0 },
+      request: { [self] path, _, token in
+        calls.append(path)
+        if path.contains("auth/login") { return ["token": "local-test-session"] }
+        XCTAssertEqual(token, "local-test-session")
+        return [
+          "serverTime": server, "category": state.hardware.category!,
+          "recoveryCode": "test-recovery", "rows": [],
+        ]
+      })
+    controller.join(
+      email: "local@example.invalid", password: "fixture-only", nickname: "Fixture", register: false
+    )
+    await drain(controller)
+    XCTAssertTrue(controller.participating)
+    XCTAssertEqual(controller.recoveryCode, "test-recovery")
+    controller.leave()
+    for _ in 0..<1000 {
+      if calls.contains("/api/auth/logout") { break }
+      await Task.yield()
+    }
+    XCTAssertTrue(calls.contains("/index.php?action=leave"))
+    XCTAssertTrue(calls.contains("/api/auth/logout"))
+    XCTAssertFalse(controller.participating)
+    XCTAssertEqual(controller.recoveryCode, "")
+  }
 }

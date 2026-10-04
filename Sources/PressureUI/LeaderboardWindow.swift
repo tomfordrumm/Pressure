@@ -6,7 +6,7 @@ import AppKit
 
 public final class LeaderboardWindow: NSWindowController {
   private unowned let controller: LeaderboardController
-  private let language = InterfaceLanguage()
+  private let language: InterfaceLanguage
   private let email = NSTextField(), password = NSSecureTextField(), nickname = NSTextField(),
     recovery = NSSecureTextField()
   private let consent = NSButton(checkboxWithTitle: "", target: nil, action: nil)
@@ -19,7 +19,9 @@ public final class LeaderboardWindow: NSWindowController {
     labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
   private let periods = NSSegmentedControl(
     labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
-  public init(controller: LeaderboardController) {
+  public init(controller: LeaderboardController, language: InterfaceLanguage = InterfaceLanguage())
+  {
+    self.language = language
     self.controller = controller
     let w = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 650, height: 790),
