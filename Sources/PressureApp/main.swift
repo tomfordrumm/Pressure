@@ -1,0 +1,155 @@
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let logQueue = DispatchQueue(label: "Pressure.diagnostics", qos: .utility)
+    private var diagnosticLog: DiagnosticLog?
+    private var loggedStale = false
+    private func logEvent(_ name: String) {
+        guard let log = diagnosticLog else { return }
+        logQueue.async { log.event(name) }
+    }
+    private var status: NSStatusItem!
+    private let popover = NSPopover()
+    private let panel = LoadPanel()
+    private let worker = DispatchQueue(label:"Pressure.measurements",qos:.utility)
+    private let collector = Collector()
+    private var evaluator = LoadEvaluator()
+    private var assessment: LoadAssessment?
+    private var timer: Timer?
+    private var busy = false
+    private var sleeping = false
+    private var epoch: UInt64 = 0
+    private var snapshot: Snapshot?
+    private var termination: TerminationSession?
+    private var targetName = ""
+    private let sounds = SoundController()
+    private var observers: [NSObjectProtocol] = []
+
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        if CommandLine.arguments.contains("--diagnostics") {
+            diagnosticLog = DiagnosticLog(directory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Pressure"))
+            logEvent("start")
+        }
+        NSApp.setActivationPolicy(.accessory)
+        status = NSStatusBar.system.statusItem(withLength:32)
+        status.button?.target = self; status.button?.action = #selector(toggle)
+        popover.contentViewController = panel; popover.behavior = .transient
+        popover.contentSize = LoadPanel.size
+        panel.onTerminate = { [weak self] reading, force in self?.terminate(reading, force: force) }
+        panel.configureSound(muted: sounds.settings.muted, pack: sounds.settings.pack)
+        panel.onSoundChanged = { [weak self] muted, pack in self?.sounds.settingsChanged(muted:muted,pack:pack) }
+        panel.onSoundPreview = { [weak self] event in
+            guard let self else { return }
+            if !self.sounds.play(event) {
+                self.panel.showActionStatus(self.panel.language.text("Could not play the sound.", "Не удалось воспроизвести звук."))
+            }
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        observers.append(center.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { [weak self] _ in self?.render() })
+        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main) { [weak self] _ in
+            guard let self else { return }; self.logEvent("sleep"); self.sleeping = true; self.invalidate()
+        })
+        observers.append(center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
+            guard let self else { return }; self.logEvent("wake"); self.sleeping = false; self.invalidate(); self.tick()
+        })
+        timer = Timer(timeInterval:LoadPolicy.interval,repeats:true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(timer!,forMode:.common)
+        tick()
+        DispatchQueue.main.async { [weak self] in self?.toggle() }
+    }
+    private func invalidate() {
+        sounds.reset()
+        epoch += 1; snapshot = nil; assessment = nil; evaluator.reset()
+        worker.async { [collector] in collector.reset() }
+        render()
+    }
+    private func tick() {
+        render()
+        guard !sleeping, !busy else { return }
+        busy = true
+        let token = epoch
+        worker.async { [weak self] in
+            guard let self else { return }
+            let result = self.collector.sample(roots:Collector.appRoots())
+            DispatchQueue.main.async {
+                self.busy = false
+                guard self.epoch == token, !self.sleeping else { return }
+                self.snapshot = result
+                self.assessment = self.evaluator.evaluate(result,now:Collector.now)
+                self.loggedStale = false
+                if let log = self.diagnosticLog {
+                    let recordedAssessment = self.assessment
+                    let evaluatedAt = Collector.now
+                    let date = Date()
+                    self.logQueue.async { log.record(result, assessment: recordedAssessment, now: evaluatedAt, date: date) }
+                }
+                self.sounds.update(now:result.timestamp, high:self.assessment.map { $0.zone == .high })
+                self.render()
+            }
+        }
+    }
+    private func render() {
+        let now = Collector.now
+        if snapshot?.isStale(now:now) == true {
+            if !loggedStale { logEvent("stale"); loggedStale = true }
+            assessment = nil; evaluator.reset(); sounds.reset()
+        }
+        termination?.poll(now:now)
+        if let state = termination?.state { panel.showActionStatus(actionMessage(state)) }
+        status.button?.image = LoadIndicator.image(assessment)
+        let description = assessment.map { "Pressure, \($0.score)/10, \(panel.language.zone($0.zone)). \(panel.language.reason($0))" }
+            ?? panel.language.text("Pressure, insufficient data", "Pressure, недостаточно данных")
+        status.button?.setAccessibilityLabel(description); status.button?.toolTip = description
+        if popover.isShown { panel.render(snapshot,assessment:assessment,now:now,sleeping:sleeping) }
+    }
+    private func terminate(_ reading: AppReading, force: Bool) {
+        let session = TerminationSession(handle: AppTerminationTarget(reading))
+        if force {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = panel.language.text("Force quit \(reading.root.name)?", "Принудительно завершить \(reading.root.name)?")
+            alert.informativeText = panel.language.text("Unsaved changes may be lost.\n\(reading.root.bundlePath)", "Несохранённые изменения могут быть потеряны.\n\(reading.root.bundlePath)")
+            alert.addButton(withTitle:panel.language.text("Cancel", "Отмена"))
+            alert.addButton(withTitle:panel.language.text("Force quit", "Завершить принудительно"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        targetName = reading.root.name
+        termination = session
+        session.request(force:force,now:Collector.now)
+        render()
+    }
+    private func actionMessage(_ state: TerminationState) -> String {
+        let message: String
+        switch state {
+        case .idle: return ""
+        case .requested: message = panel.language.text("Quit request sent. Waiting for exit.", "Запрос отправлен. Ожидаем выхода.")
+        case .stillRunning: message = panel.language.text("Still open. Check its save dialog or choose an action.", "Остаётся открытым. Проверьте диалог сохранения или выберите действие.")
+        case .exited: message = panel.language.text("Application exited. Measurements continue updating.", "Приложение завершилось. Показатели продолжают обновляться.")
+        case .rejected: message = panel.language.text("The quit request was refused.", "Запрос завершения отклонён.")
+        case .invalid(.exited): message = panel.language.text("This instance has already exited.", "Этот экземпляр уже завершился.")
+        case .invalid(.changed): message = panel.language.text("The application instance changed. Select it again.", "Экземпляр приложения изменился. Выберите его заново.")
+        case .invalid(.forbidden): message = panel.language.text("This application cannot be closed here.", "Это приложение нельзя завершить здесь.")
+        case .invalid: message = panel.language.text("Could not verify the application. No request sent.", "Не удалось проверить приложение. Запрос не отправлен.")
+        }
+        return "\(targetName): \(message)"
+    }
+    @objc private func toggle() {
+        if popover.isShown { popover.performClose(nil) }
+        else if let button = status.button {
+            popover.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+            NSApp.activate(ignoringOtherApps:true); render()
+        }
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
+        if !popover.isShown { toggle() }; return true
+    }
+    func applicationWillTerminate(_ notification:Notification) {
+        logEvent("stop")
+        logQueue.sync {}
+        sounds.reset()
+        timer?.invalidate(); observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+    }
+}
+let delegate = AppDelegate()
+NSApplication.shared.delegate = delegate
+NSApplication.shared.run()
