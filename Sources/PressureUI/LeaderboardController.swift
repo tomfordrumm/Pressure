@@ -70,26 +70,29 @@ public final class LeaderboardController {
         if let packet=batcher.interrupt(){state.packets.append(packet)};state.draft=nil;hasAnchor=false;persist()
     }
     public func join(email:String,password:String,nickname:String,register:Bool,recovery:String="") {
-        guard !busy,!failedStore else{return};busy=true;message=language.text("Signing in…","Входим…");window.render()
+        guard !busy,!failedStore else{return};busy=true;let generation=epoch;message=language.text("Signing in…","Входим…");window.render()
         Task { @MainActor in
             defer {busy=false;window.render()}
             do {
                 var body:[String:Any]=["email":email,"password":password];if register{body["name"]=nickname}
                 let auth=try await PressureAPI.request(register ? "/api/auth/register":"/api/auth/login",body:body)
+                guard epoch==generation else{return}
                 guard let session=auth["token"] as? String else {throw PressureAPI.Failure(status:0,code:"invalid_session")}
                 try PressureKeychain.write(session,account:"session");token=session
                 if !recovery.isEmpty {
                     let r=try await PressureAPI.request("/index.php?action=recover",body:["recoveryCode":recovery],token:session)
                     if let c=r["recoveryCode"] as? String {try PressureKeychain.write(c,account:"recovery")}
                 }
+                guard epoch==generation else{return}
                 let hardware=HardwareClass.current();guard hardware.category != nil else {throw PressureAPI.Failure(status:422,code:"unknown_hardware")}
                 let r=try await PressureAPI.request("/index.php?action=join",body:["nickname":nickname,"device":state.device,"hardware":["ramBytes":hardware.ramBytes,"chip":hardware.chip]],token:session)
+                guard epoch==generation else{return}
                 if let c=r["recoveryCode"] as? String {try PressureKeychain.write(c,account:"recovery")}
                 try PressureKeychain.write(state.device,account:"device")
                 try PressureKeychain.write("on",account:"consent")
                 state.participating=true;state.nickname=nickname;state.hardware=hardware;state.category=r["category"] as? String ?? "";state.draft=nil
                 setAnchor(r);persist();message=language.text("Joined. Only new observed time counts.","Вы участвуете. Считается только новое наблюдаемое время.")
-                busy=false;refresh()
+                DispatchQueue.main.async { [weak self] in self?.refresh() }
             } catch {showError(error,joining:true)}
         }
     }
