@@ -144,8 +144,12 @@ final class HistoryAnimationTests: XCTestCase {
         window.isReleasedWhenClosed = false; window.contentViewController = panel
         let history = matureHistory()
         panel.render(sample(51,100),assessment:nil,now:100,history:history.samples)
-        window.orderFront(nil); panel.viewDidAppear()
+        window.center()
+        window.level = .floating
+        window.orderFrontRegardless()
+        panel.viewDidAppear()
         defer { panel.viewDidDisappear(); window.close() }
+        XCTAssertNotNil(panel.chartDisplayLink)
         func charts(_ view:NSView) -> [HistoryChart] { (view as? HistoryChart).map { [$0] } ?? view.subviews.flatMap(charts) }
         let all = charts(panel.view)
         let before = try XCTUnwrap(all.first?.presentationTime)

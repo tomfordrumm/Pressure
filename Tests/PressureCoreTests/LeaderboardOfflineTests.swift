@@ -7,6 +7,7 @@ import XCTest
 @MainActor
 final class LeaderboardOfflineTests: XCTestCase {
   private let server: Int64 = 1_791_158_400_000  // Monday UTC
+  private let hardware = HardwareClass(ramBytes: 16 * 1_073_741_824, chip: "Apple M1 Pro")
 
   private func drain(_ controller: LeaderboardController) async {
     for _ in 0..<10_000 {
@@ -33,7 +34,7 @@ final class LeaderboardOfflineTests: XCTestCase {
     var loseAcknowledgement = true
     var attempts: [LeaderboardPacket] = []
     var accepted: [String: LeaderboardPacket] = [:]
-    var state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    var state = LeaderboardOutbox(device: UUID().uuidString, hardware: hardware)
     state.participating = true
     let controller = LeaderboardController(
       directory: directory, state: state, token: "test-only",
@@ -93,7 +94,7 @@ final class LeaderboardOfflineTests: XCTestCase {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     var clock = 0.0
-    var state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    var state = LeaderboardOutbox(device: UUID().uuidString, hardware: hardware)
     state.participating = true
     let offline: (String, [String: Any]?, String?) async throws -> [String: Any] = { _, _, _ in
       throw URLError(.notConnectedToInternet)
@@ -131,7 +132,7 @@ final class LeaderboardOfflineTests: XCTestCase {
   func testInFlightHealthCannotRestoreAnchorAfterSleep() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    var state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    var state = LeaderboardOutbox(device: UUID().uuidString, hardware: hardware)
     state.participating = true
     var response: CheckedContinuation<[String: Any], Error>?
     let controller = LeaderboardController(
@@ -152,7 +153,7 @@ final class LeaderboardOfflineTests: XCTestCase {
 
   func testNoConsentNeverRecordsOrCallsTransport() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: hardware)
     let controller = LeaderboardController(
       directory: directory, state: state, token: "test-only", now: { 0 },
       request: { _, _, _ in
@@ -169,7 +170,8 @@ final class LeaderboardOfflineTests: XCTestCase {
   func testIsolatedSessionCanJoinAndLeaveWithoutProductionCredentials() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: hardware)
+    let category = try XCTUnwrap(hardware.category)
     var calls: [String] = []
     let controller = LeaderboardController(
       directory: directory, state: state, token: nil, now: { 0 },
@@ -178,7 +180,7 @@ final class LeaderboardOfflineTests: XCTestCase {
         if path.contains("auth/login") { return ["token": "local-test-session"] }
         XCTAssertEqual(token, "local-test-session")
         return [
-          "serverTime": server, "category": state.hardware.category!,
+          "serverTime": server, "category": category,
           "recoveryCode": "test-recovery", "rows": [],
         ]
       })
@@ -203,7 +205,8 @@ final class LeaderboardOfflineTests: XCTestCase {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["PRESSURE_TEST_DESKTOP"] == "1", "Requires a desktop that can present AppKit sheets")
     _ = NSApplication.shared
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: hardware)
+    let category = try XCTUnwrap(hardware.category)
     var calls: [String] = []
     let controller = LeaderboardController(
       directory: directory, state: state, token: nil, now: { 0 }, renderUpdates: true,
@@ -212,7 +215,7 @@ final class LeaderboardOfflineTests: XCTestCase {
         calls.append(path)
         if path == "/api/auth/register" { return ["token": "fixture"] }
         return [
-          "serverTime": server, "category": state.hardware.category ?? "", "rows": [],
+          "serverTime": server, "category": category, "rows": [],
           "season": server,
         ]
       })

@@ -11,6 +11,7 @@ public final class LeaderboardController {
   private var batcher = LeaderboardBatcher()
   private var token: String?
   private var busy = false, failedStore = false
+  private let readHardware: () -> HardwareClass
   private var now: () -> Double = { Collector.now }
   private var request: (String, [String: Any]?, String?) async throws -> [String: Any] = {
     try await PressureAPI.request($0, body: $1, token: $2)
@@ -23,7 +24,7 @@ public final class LeaderboardController {
   var isRefreshing: Bool { busy }
   private func render() { if renderUpdates { window.render() } }
 
-  // Local integration tests use an isolated outbox, clock and transport, never Keychain or timers.
+  // Fixtures use an isolated outbox, hardware, clock and transport, never Keychain or timers.
   init(
     directory: URL, state: LeaderboardOutbox, token: String?,
     now: @escaping () -> Double,
@@ -32,6 +33,7 @@ public final class LeaderboardController {
   ) {
     file = directory.appendingPathComponent("leaderboard-outbox.json")
     self.state = state
+    readHardware = { state.hardware }
     self.token = token
     self.now = now
     self.request = request
@@ -64,6 +66,7 @@ public final class LeaderboardController {
   private var language = InterfaceLanguage()
   public init(directory: URL) {
     file = directory.appendingPathComponent("leaderboard-outbox.json")
+    readHardware = HardwareClass.current
     let device = PressureKeychain.read("device") ?? UUID().uuidString.lowercased()
     state = LeaderboardOutbox(device: device, hardware: HardwareClass.current())
     if FileManager.default.fileExists(atPath: file.path) {
@@ -199,7 +202,7 @@ public final class LeaderboardController {
           }
         }
         guard epoch == generation else { return }
-        let hardware = HardwareClass.current()
+        let hardware = readHardware()
         guard hardware.category != nil else {
           throw PressureAPI.Failure(status: 422, code: "unknown_hardware")
         }
