@@ -1,145 +1,130 @@
-# Pressure
+<div align="center">
+  <h1>Pressure</h1>
+  <p><strong>A native menu bar monitor for macOS.</strong></p>
+  <p>
+    <a href="https://github.com/tomfordrumm/Pressure/releases">Releases</a> ·
+    <a href="#build-and-test">Build from source</a> ·
+    <a href="https://github.com/tomfordrumm/Pressure/issues">Issues</a>
+  </p>
+  <p>
+    <a href="https://github.com/tomfordrumm/Pressure/actions/workflows/ci.yml"><img src="https://github.com/tomfordrumm/Pressure/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/tomfordrumm/Pressure" alt="MIT license"></a>
+    <img src="https://img.shields.io/badge/platform-macOS%2014%2B-111827" alt="macOS 14 or newer">
+  </p>
+</div>
 
-Нативный монитор нагрузки Mac. Реализованы реальные CPU, GPU, память, swap и thermal, балл 0–10, объяснение нагрузки и топ-5 агрегированных приложений. В версии 0.4.0 добавлены обычное и принудительное завершение выбранного приложения, два звуковых пакета и отключение звука. Калибровка баллов и удобство звуков проверяются в течение недели использования. Точный статус и проверки находятся в [плане](docs/PLAN.md).
+Pressure puts a 0–10 load score in your menu bar. Click it to see what is
+driving the score, how your Mac’s CPU, GPU, memory, and thermal state have
+changed, and which apps are using the most resources.
 
-## Запуск и сборка
+<p align="center">
+  <img src="docs/media/pressure-panel.png" width="464" alt="Pressure’s dark-mode panel showing an elevated load score, resource graphs, and five apps using sample data">
+</p>
 
-Нужны macOS 14+ и полный Xcode с принятыми условиями. При первой сборке Xcode загрузит закреплённый Sparkle 2.10.1. Тесты SwiftPM собираются отдельно от Xcode-приложения.
+## Why Pressure
+
+- **One glance.** The menu bar shows a score and a color. The panel explains the
+  main factor behind the score.
+- **Find the busiest apps.** Sort the five busiest apps by memory, CPU,
+  or GPU on supported hardware. Pressure groups helper processes with their app.
+- **Local by default.** Monitoring and personal achievements work without an
+  account. Weekly rankings are optional.
+
+## Features
+
+### Live monitoring
+
+Follow CPU, GPU, RAM, macOS memory pressure, and thermal state over the last
+minute. The panel also shows current swap usage. Readings depend on the hardware
+and driver. Pressure marks unavailable readings in the panel.
+
+### App actions
+
+Select an app and choose **Quit App** to let it exit normally. If the
+app asks you to save, you can cancel and keep working. **Force Quit…** asks for
+separate confirmation and can discard unsaved work.
+
+### Sound alerts
+
+Pressure can play a sound when load stays high or when you open another app
+during sustained high load. Choose the Calm or Comic sound pack, preview both
+alerts, or mute them in Settings.
+
+### Achievements and weekly rankings
+
+Earn personal achievements for time spent under load or at idle. Open the
+trophy to see your progress, and save or share a card for an achievement you’ve
+earned. You can also join weekly load and idle rankings with Macs grouped by
+chip and installed RAM.
+
+### Updates you control
+
+Use **Check for Updates…** in the panel’s **…** menu or in Settings. Periodic
+checks are off by default. You can turn them on in Settings. Sparkle verifies
+the signature on the update before installing it.
+
+## Requirements
+
+- macOS 14 or newer
+- A Mac with Apple silicon or an Intel processor
+
+## Install
+
+1. Download the versioned `Pressure-X.Y.Z.dmg` from [GitHub Releases](https://github.com/tomfordrumm/Pressure/releases).
+2. Open the disk image and drag `Pressure.app` to Applications.
+3. Eject the disk image and open Pressure. Click the score in the menu bar to
+   bring back the panel.
+
+If there’s no release listed, you can [build from source](#build-and-test).
+The release workflow signs the app and DMG with Developer ID, notarizes both
+with Apple, and checks them with Gatekeeper before publishing the DMG and its
+SHA-256 checksum.
+
+## Shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Open Settings | `Command-,` |
+| Close the active Pressure window | `Command-W` |
+| Quit Pressure | `Command-Q` |
+
+## Privacy
+
+Pressure keeps the recent graph history in memory and saves your personal
+achievements on your Mac. It does not upload app names, process details, raw
+measurements, or diagnostic logs.
+
+Joining the rankings adds an email sign-in, a nickname, an installation ID,
+your Mac’s chip and RAM, and aggregate time under load and at idle. You can
+leave the rankings in the app and keep your personal achievements.
+
+## Build and test
+
+Build on macOS with Xcode installed. The Xcode project resolves the pinned
+[Sparkle](https://github.com/sparkle-project/Sparkle) dependency on the first build.
 
 ```sh
 scripts/test.sh
 scripts/build.sh
 open "$(cat build/artifact-path.txt)"
-scripts/package.sh
 ```
 
-`build/Pressure-0.6.0.dmg` содержит приложение и ссылку на Applications. Для локальной проверки можно скопировать приложение в отдельную папку и открыть его. По умолчанию сборка подписана ad hoc и не предназначена для публичного скачивания. На первом запуске открывается панель; затем используется цветной кружок с баллом в строке меню. При отсутствии данных в кружке «?». В текущем исходном коде панель показывает оценку 0–10 с цветным состоянием и причиной, три графика CPU/GPU/RAM с непрерывной временной шкалой, второй ряд из Memory Pressure шириной в две колонки с RAM/swap и карточки нагрева со ступенчатой историей, а также топ-5 с небольшими полосками потребления. Числа текущие; все графики используют буфер 3 секунды для непрерывного построения, задержка указана над ними. Существующий DMG не обновлялся этим изменением. Переключатель «Память / CPU / GPU» выбирает показатель таблицы; по умолчанию — память. Пятое приложение помещается без прокрутки, выбранная строка сохраняется при пересортировке. «Завершить Pressure» в меню «…» останавливает мониторинг.
+Run `scripts/package.sh` after building to create a test DMG. By default the
+local build uses an ad hoc signature for development on your own Mac.
 
-Версия DMG берётся из Info.plist; старый образ S001 не перезаписывается.
+## Project docs
 
-Xcode-проект `Pressure.xcodeproj` содержит общую схему Pressure, universal arm64/x86_64 и минимальную macOS 14. Генератор `scripts/generate-project.py` не требует сторонних пакетов; запускать при изменении списка исходников или ресурсов. Bundle identifier Release — `com.github.tomfordrumm.pressure`, Debug — `local.pressure.development`.
+- [Build verification, signing, and release guide](docs/RELEASING.md)
+- [Project brief](PROJECT_BRIEF.md), [technical design](docs/PROJECT.md), and [release readiness](docs/PLAN.md#s005-публичный-устанавливаемый-выпуск)
+- [Leaderboard API and operations](backend/README.md)
+- [Achievement artwork](Resources/Achievements/CREDITS.md) and [sound credits](Resources/Sounds/CREDITS.md)
 
-Сборщик и тесты также доступны через Swift Package. `swift run --disable-sandbox --scratch-path .build/spm PressureProbe` выполняет три read-only измерения и печатает обезличенную системную сводку, балл и фактор нагрузки плюс контрактные сведения для Chrome и Codex. Имена остальных приложений, пути, PID и документы не выводятся. В песочнице агента чтение может быть запрещено; это не основание добавлять root-helper в приложение.
+## Reporting a problem
 
-## Действия и звуки
+Open a [GitHub issue](https://github.com/tomfordrumm/Pressure/issues) with your
+Pressure version, macOS version, Mac chip, and steps to reproduce.
 
-Выберите приложение в топе, откройте «Действия…» или контекстное меню строки и выберите «Завершить приложение». Pressure отправит запрос и будет ждать фактического выхода. Если приложение показывает диалог сохранения, отмена оставит его открытым. Через восемь секунд ожидания Pressure сообщает, что приложение остаётся открытым; это не диагноз зависания.
+## License
 
-«Завершить принудительно…» в меню действий открывает отдельное подтверждение с именем и местоположением приложения. Отмена выбрана по умолчанию. Несохранённые изменения могут быть потеряны. Цель проверяется заново перед отправкой запроса; Finder, сам Pressure и системные службы недоступны для этого действия. Помощники не завершаются отдельными командами.
-
-Спокойный пакет включён изначально. Откройте «Настройки…» через меню «…» внизу панели или нажмите Command-Comma. В отдельном окне можно отключить воспроизведение, выбрать целый пакет и прослушать оба события отдельными кнопками. Изменение пакета само по себе ничего не проигрывает. Выбор пакета и отключение сохраняются сразу и действуют после перезапуска. При отключённом звуке кнопки прослушивания недоступны. Command-W закрывает окно настроек.
-
-Один сигнал нагрузки звучит после десяти секунд непрерывной красной зоны. Другой сигнал предназначен для нового приложения, запущенного при уже устойчивой красной зоне. Между автоматическими сигналами не менее минуты; подавленные события не накапливаются. Прослушивание вручную не имитирует нагрузку и не меняет этот интервал. При сне или неизвестной оценке состояние событий сбрасывается. Источники, лицензия CC0 и обработка файлов указаны в [звуковых credits](Resources/Sounds/CREDITS.md).
-
-## Проверка действий на одноразовом приложении
-
-```sh
-scripts/build-action-fixture.sh
-PRESSURE_ACTION_FIXTURE="$(cat build/action-fixture-path.txt)" \
-PRESSURE_SOUND_RESOURCES="$PWD/Resources/Sounds" scripts/test.sh
-```
-
-Без этих переменных два интеграционных теста пропускаются. С ними тесты создают и завершают только PressureActionFixture, проверяют отмену его тестового диалога, уведомление запуска и воспроизведение звуков. Красная зона для проверки маршрута задаётся тестом; реальная высокая нагрузка не создаётся.
-
-Для оставшейся UI-проверки после разблокировки Mac:
-
-```sh
-open -n "$(cat build/action-fixture-path.txt)" --args --document --busy
-```
-
-Флаг `--busy` запускает одно вычисление максимум на 120 секунд, чтобы тестовое приложение попало в топ. В Pressure выберите именно Pressure Action Fixture, отправьте обычное завершение и отмените диалог тестового документа. Затем откройте «Принудительно…», отмените подтверждение и убедитесь, что приложение осталось открытым. Повторно подтвердите действие и проверьте фактический выход и обновление показателей. Рабочие документы и приложения для этой проверки не нужны. Все тестовые режимы находятся в отдельном fixture и отсутствуют в Pressure.app.
-
-## Подписанная локальная сборка
-
-```sh
-export SIGN_IDENTITY='Developer ID Application: …'
-export NOTARY_PROFILE='имя существующего профиля Keychain'
-scripts/build.sh
-scripts/notarize.sh
-```
-
-Для 0.4.0 Developer ID проверен, но нотарификация пока не выполнена: сохранённый профиль `qipli-notary` не найден 2026-09-06. Проверка Gatekeeper извлечённой копии вернула Unnotarized Developer ID. Этот DMG не является проверенным публичным выпуском.
-
-Не передавать пароль в скриптах. Профиль нотарификации относится к команде Apple, его можно использовать для нескольких приложений. Локальный скрипт требует Accepted для приложения и DMG, прикрепляет tickets и обновляет checksum.
-
-Подпись выполняется во временной папке вне iCloud/File Provider, поскольку тот может восстановить FinderInfo сразу после очистки. Путь результата записывается в `build/artifact-path.txt`; после очистки временных файлов нужно пересобрать приложение. DMG остаётся в `build/`.
-
-## Выпуск через GitHub Actions
-
-CI на macOS запускает тесты и собирает universal приложение из `main` и pull requests. Для проверочного прогона откройте [Release в Actions](https://github.com/tomfordrumm/Pressure/actions/workflows/release.yml), выберите `main` и нажмите Run workflow. После одобрения окружения `release` runner подпишет и нотарифицирует приложение и DMG, проверит Gatekeeper, архитектуры, SHA-256 и подпись Sparkle. По умолчанию результат остаётся в журнале прогона. Для скачивания пакетов из Actions включите параметр `attach_candidate`.
-
-Два теста, которым нужен видимый рабочий стол, запускаются на Mac с активной графической сессией через `PRESSURE_TEST_DESKTOP=1 scripts/test.sh`. Они проверяют кадры display link и форму вступления в рейтинг.
-
-Стабильный тег `vX.Y.Z` должен указывать на коммит из `main` и совпадать с версией в `Sources/PressureApp/Info.plist`. Увеличивайте `CFBundleVersion` с каждой версией. После одобрения `release` workflow публикует проверенные DMG, ZIP и SHA-256 в [GitHub Releases](https://github.com/tomfordrumm/Pressure/releases). Скачав ZIP обратно и сверив байты, workflow выкладывает `appcast.xml` на GitHub Pages. Тег отправляется после проверок выпуска из S005.
-
-Окружению `release` нужны секреты `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` и `SPARKLE_PRIVATE_KEY`. Последний соответствует `SUPublicEDKey` в приложении. В локальной связке ключей он хранится под именем `com.github.tomfordrumm.pressure`. Сертификат и ключ нотарификации runner хранит во временных файлах и удаляет после прогона.
-
-## Обновления Pressure
-
-В установленной выпускной версии откройте меню «…» панели и выберите «Проверить обновления…». В настройках можно включить фоновую проверку, которая по умолчанию выключена. Sparkle загружает ленту GitHub Pages по HTTPS и проверяет подпись и номер сборки ZIP перед установкой. Для обновления с DMG сначала перенесите Pressure в Applications. До первого публичного выпуска лента недоступна.
-
-## Смысл показателей
-
-CPU нормирован на все ядра. Процессные Mach ticks переводятся в наносекунды с коэффициентом текущего компьютера. Первое измерение после старта или сброса не имеет дельты CPU.
-
-Память здесь является оценкой: active без purgeable, плюс wired и фактические страницы compressor. Это отличается от `top` и Activity Monitor. Memory pressure читается отдельно, не выводится из процента RAM. Swap показывает занятые байты, не доказывает текущую перегрузку. Thermal передаёт категорию ОС; nominal не гарантирует наличие поддерживаемого датчика.
-
-По умолчанию метрики не записываются на диск и не отправляются в сеть. Для графиков сохраняются только системные CPU/GPU/RAM/категория memory pressure за последние 60 секунд в оперативной памяти, до 32 образцов. История работает и при закрытой панели, очищается при сне/пробуждении/перезапуске, не содержит процессов и не экспортируется. Графики не заполняются до накопления реальных данных; пропуски и недоступность разрывают линии. Итоговый балл использует прежнее сглаживание, CPU/GPU-графики показывают исходные замеры. Цвет CPU/GPU/RAM обозначает ресурс; зелёный/оранжевый/красный обозначает состояние с текстовой подписью. Неатрибутированные и недоступные процессы существуют; сумма строк приложений не обязана совпадать с памятью компьютера. После сна дельты сбрасываются. Через три интервала без свежего измерения панель помечает данные устаревшими, убирает балл и старый топ.
-
-Политика D-003 v2 находится в `Sources/PressureCore/LoadPolicy.swift`: независимые EMA CPU и GPU с постоянной 10 секунд, максимум CPU/GPU/memory pressure/thermal; memory warning = 6, critical = 10, округление до целого. 0–4 зелёный, 5–7 оранжевый, 8–10 красный. Это начальная калибровка, её соответствие рабочим ощущениям ещё проверяется владельцем.
-
-Тесты нативной панели проверяют RU/EN, светлую/тёмную темы, геометрию всех пяти строк, пустое и устаревшее состояния и сохранение клавиатурного выбора. Для печатных QA-снимков можно задать `PRESSURE_PREVIEW_DIR="$PWD/.build/previews" scripts/test.sh`. Такие снимки используют синтетические данные и не заменяют проверку установленного приложения с VoiceOver.
-
-Исходная идея и границы MVP описаны в [PROJECT_BRIEF.md](PROJECT_BRIEF.md), действующие договоры — в [docs/PROJECT.md](docs/PROJECT.md). Код опубликован под [MIT](LICENSE). Права на звуки описаны в [credits](Resources/Sounds/CREDITS.md). О проблеме можно сообщить в [GitHub Issues](https://github.com/tomfordrumm/Pressure/issues).
-
-## Временный логгер калибровки
-
-Собрать через `scripts/build.sh`, завершить прежнюю Pressure через её панель и запустить:
-
-```sh
-open "$(cat build/artifact-path.txt)" --args --diagnostics
-```
-
-Запись включена только для этого запуска, автоматически останавливается через 24 часа. Обычный запуск без аргумента ничего не записывает. Завершение Pressure останавливает запись сразу. Файлы `~/Library/Logs/Pressure/diagnostics.jsonl` и `diagnostics.previous.jsonl` ограничены 64 МиБ каждый; старые записи вытесняются. Для анализа скопировать оба файла. Их можно удалить после завершения диагностической сессии.
-
-Каждая строка JSON содержит время и сессию, версию политики, исходные и сглаженные CPU/GPU, RAM и swap в байтах, memory pressure, thermal, итоговый балл и фактор из того же замера, который обновляет иконку, а также ошибки и длительность сбора. Есть события start/stop/sleep/wake/stale/expired. Нет имён приложений, PID, путей и содержимого документов. При ошибке записи логгер отключается и сообщает в системный журнал, мониторинг продолжается. Удалить временный механизм после принятия калибровки S002.
-
-
-## GPU и панель в версии 0.6.0
-
-GPU участвует в итоговом балле и отображается в панели. Используется реальный процент из IOKit PerformanceStatistics; для нескольких устройств берётся максимум. На проверенном AGX-драйвере GPU-топ использует прирост accumulatedGPUTime у приложения и его помощников за интервал. Это GPU-время относительно реального времени: перекрытие очередей может дать больше 100%, значения не складываются в общий процент GPU. После старта, сна или изменения клиентов требуется новый базовый замер; на неподдерживаемом драйвере GPU-топ показывает недоступность. Если драйвер не предоставляет статистику, показывается недоступность GPU и итогового балла, вместо ложного нуля. Общие и клиентские счётчики проверены на текущем arm64 Mac без sudo; Intel/AMD и macOS 14 требуют отдельной проверки.
-
-Старые диагностические записи policyVersion=1 не содержат GPU. Новая схема имеет schemaVersion=2 и policyVersion=2. Лимит журнала остаётся 24 часа; новые записи появляются только после явного запуска новой версии с --diagnostics. Публичная готовность определяется PLAN.md, сборка не заменяет нотарификацию.
-
-
-## Достижения и добровольный рейтинг, 0.7
-
-Нажмите кубок в правом верхнем углу панели или выберите «Достижения…» в меню «…». Две локальные коллекции содержат ступени 1/10/24/100/168/500 накопленных часов. Нагрузка использует существующую high-зону, простой только балл 1. Сон и пропуски не начисляются. Награды работают без аккаунта. Из полученной награды можно открыть карточку, сохранить PNG или вызвать системное Share.
-
-Прогресс находится в `~/Library/Application Support/Pressure/achievements.json`, checksum-конверт schema 2 с предыдущей резервной копией. При повреждении приложение приостанавливает счёт и предлагает восстановить проверенную копию, сохраняя повреждённый файл. Не удаляйте эти файлы для обычного обновления приложения.
-
-Рейтинг включается отдельно через согласие, профиль и ник. Сессия, installation UUID, consent и recovery code хранятся в Keychain. `leaderboard-outbox.json` хранит ограниченную очередь агрегатов. Отправка не включает процессы или диагностические логи. Перед вступлением сохраните recovery code; managed email-reset не предусмотрен. Подробный [контракт API и ограничения](backend/README.md).
-
-Локальная проверочная сборка: `build/Pressure-0.7.0.dmg` и `~/Applications/Pressure 0.7 Preview.app`. Она подписана ad-hoc, не является публичным нотарифицированным выпуском. Экспортированные примеры в `build/cards/` сделаны из отдельного тестового прогресса, не являются наградами владельца. Все 12 исходных иллюстраций и промпты находятся в [Resources/Achievements](Resources/Achievements/CREDITS.md).
-
-Воспроизводимые новые проверки:
-
-```sh
-swift test --disable-sandbox --scratch-path /private/tmp/pressure-achievement-spm -j 2 --filter 'Achievement|Leaderboard'
-php backend/rules-test.php
-```
-
-Для экспорта 48 вариантов задайте `PRESSURE_TEST_ASSETS="$PWD/Resources/Achievements"` и `PRESSURE_TEST_EXPORTS="$PWD/build/cards"` при запуске AchievementVisualTests. Отдельная цель `PressureAchievementPreview` содержит только тестовый AppKit UI, не входит в выпускаемое приложение и не отправляет результаты. Открытые ручные проверки перечислены в [PLAN.md](docs/PLAN.md).
-
-Локальная доработка офлайн-рейтинга от 2026-10-04 сохраняет действующий временной якорь при сетевой ошибке часового обновления. Учёт возможен до 48 часов непрерывной сессии; после сна, перезапуска или истечения якоря UI сообщает, что новое время рейтинга не учитывается до ответа сервера. Подтверждённая очередь и личные достижения сохраняются отдельно. Эта доработка не опубликована и не заменяет установленное приложение. Проверочная Debug-сборка: `/private/tmp/pressure-offline-review-build/Build/Products/Debug/Pressure.app`. Для ручного выпуска сначала выполнить оставшиеся сценарии PLAN.md, затем обычные сборку/подпись/упаковку из этого README. Live backend в ходе доработки не менялся.
-
-Для повторной нативной приёмки доступен локальный стенд `/private/tmp/Pressure Native Acceptance.app`. Исходник `Tests/AchievementPreview/main.swift` собирается только в Debug с `swift build --product PressureAchievementPreview`; он использует testable-модули. Панель `NO NETWORK` переключает RU/EN, темы и тестовые состояния, позволяет пройти вход/синхронизацию/выход через подставной транспорт. Credentials находятся в памяти, очередь в отдельном временном каталоге. Это не проверка настоящих YHub auth и Keychain и не артефакт для выпуска. Подробные результаты и остаточные сценарии находятся в PLAN.md.
-
-
-## Изолированный просмотр панели и Settings
-
-```sh
-swift run --disable-sandbox --scratch-path /private/tmp/pressure-ui-preview PressureAchievementPreview --monitor
-```
-
-Только Debug: отдельный стенд с явно тестовыми показателями, синтетической 60-секундной историей и локальными иконками. Не запускает collector, не читает production progress/Keychain, не отправляет запросы, не завершает приложения и не воспроизводит звук. Панель управления переключает язык, тему и состояния; Live charts добавляет синтетические замеры раз в две секунды для просмотра непрерывного движения. Command-Comma открывает Settings. Mute и пакет в стенде хранятся только в памяти. Ошибку прослушивания можно включить кнопкой Playback failure. Это просмотр интерфейса, а не рабочая версия мониторинга.
+Pressure’s source code is available under the [MIT license](LICENSE). The
+bundled sounds are [CC0](Resources/Sounds/CREDITS.md).

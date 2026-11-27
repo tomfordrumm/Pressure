@@ -3,7 +3,8 @@
 
 - [PROJECT_BRIEF.md](PROJECT_BRIEF.md) хранит исходное намерение владельца. Не переписывать его под реализацию.
 - [docs/PROJECT.md](docs/PROJECT.md) задаёт требования, поведение, архитектуру, источники платформы и решения.
-- [README.md](README.md) описывает сборку, запуск, тестовый DMG и подпись.
+- [README.md](README.md) описывает приложение, установку, сборку и запуск.
+- [docs/RELEASING.md](docs/RELEASING.md) описывает тестовый DMG, проверку, подпись и выпуск.
 - [backend/README.md](backend/README.md) описывает API рейтинга, ограничения YHub, эксплуатацию и тестовую очистку.
 - [Resources/Achievements/CREDITS.md](Resources/Achievements/CREDITS.md) хранит происхождение и промпты иллюстраций.
 - [Resources/Sounds/CREDITS.md](Resources/Sounds/CREDITS.md) хранит происхождение, лицензии и обработку встроенных звуков.
