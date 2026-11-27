@@ -12,4 +12,8 @@
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
+<key>SUFeedURL</key><string>https://tomfordrumm.github.io/Pressure/appcast.xml</string>
+<key>SUPublicEDKey</key><string>oP8HlcSAj99k0sEyEwss/YCQB7NkA/g8fd8AE3Ms9xc=</string>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUAutomaticallyUpdate</key><false/>
 </dict></plist>

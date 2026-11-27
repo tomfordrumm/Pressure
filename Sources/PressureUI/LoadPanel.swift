@@ -89,6 +89,8 @@ public final class LoadPanel: NSViewController, NSTableViewDataSource, NSTableVi
     public var onTerminate: ((AppReading, Bool) -> Void)?
     public var onSettings: (() -> Void)?
     @objc private func openSettings() { onSettings?() }
+    public var onCheckForUpdates: (() -> Void)?
+    @objc private func checkForUpdates() { onCheckForUpdates?() }
     private let actionStatus = NSTextField(wrappingLabelWithString: "")
     public func showActionStatus(_ message: String) {
         loadViewIfNeeded()
@@ -314,13 +316,19 @@ public final class LoadPanel: NSViewController, NSTableViewDataSource, NSTableVi
         ] {
             let item = NSMenuItem(title:title,action:action,keyEquivalent:key); item.target = self; menu.addItem(item)
         }
+        if onCheckForUpdates != nil {
+            let item = NSMenuItem(title:text("Check for Updates…", "Проверить обновления…"),
+                                  action:#selector(checkForUpdates),keyEquivalent:"")
+            item.target = self
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
         let quit = NSMenuItem(title:text("Quit Pressure", "Завершить Pressure"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         quit.target = NSApp; menu.addItem(quit)
         commands.menu = menu; commands.isBordered = false; commands.imagePosition = .imageOnly
         (commands.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         commands.setAccessibilityLabel(text("Pressure menu", "Меню Pressure"))
-        commands.toolTip = text("Achievements, Settings and Quit Pressure", "Достижения, настройки и выход из Pressure")
+        commands.toolTip = text("Pressure menu", "Меню Pressure")
         commands.widthAnchor.constraint(equalToConstant:30).isActive = true
         let footer = NSStackView(views:[appActions,NSView(),commands]); footer.spacing = 8
         appActions.setContentHuggingPriority(.required,for:.horizontal)

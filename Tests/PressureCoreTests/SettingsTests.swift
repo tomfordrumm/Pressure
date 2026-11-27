@@ -5,6 +5,32 @@ import XCTest
 
 @MainActor
 final class SettingsTests: XCTestCase {
+    func testUpdateControlsRespectAvailabilityAndForwardUserActions() {
+        _ = NSApplication.shared
+        for russian in [false,true] {
+            let settings = SoundSettingsViewController(language:InterfaceLanguage(russian:russian))
+            settings.configureUpdates(automatically:nil)
+            XCTAssertTrue(settings.automaticUpdateChecks.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(settings.checkForUpdates.isHiddenOrHasHiddenAncestor)
+            var enabled: Bool?
+            var checkCount = 0
+            settings.onAutomaticUpdatesChanged = { enabled = $0 }
+            settings.onCheckForUpdates = { checkCount += 1 }
+            settings.configureUpdates(automatically:false)
+            XCTAssertFalse(settings.automaticUpdateChecks.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(settings.automaticUpdateChecks.state,.off)
+            XCTAssertEqual(settings.checkForUpdates.title,russian ? "Проверить обновления…" : "Check for Updates…")
+            XCTAssertNil(enabled,"Displaying the preference must not change it")
+            XCTAssertEqual(checkCount,0,"Opening Settings must not check for updates")
+            settings.automaticUpdateChecks.performClick(nil)
+            XCTAssertEqual(enabled,true)
+            settings.configureSound(muted:true,pack:.calm)
+            XCTAssertEqual(settings.automaticUpdateChecks.state,.on)
+            settings.checkForUpdates.performClick(nil)
+            XCTAssertEqual(checkCount,1)
+        }
+    }
+
     func testSoundChangesPersistWithoutPreviewAndMuteBlocksPreview() throws {
         _ = NSApplication.shared
         let name = "PressureSettingsTests.\(UUID().uuidString)"

@@ -3,7 +3,7 @@ import AppKit
 import PressureCore
 #endif
 
-/// Edits the existing sound preferences. Persistence and playback stay in SoundController.
+/// Presents preferences while leaving persistence to their respective controllers.
 public final class SoundSettingsViewController: NSViewController {
     public let language: InterfaceLanguage
     public let soundEnabled = NSButton(checkboxWithTitle:"",target:nil,action:nil)
@@ -11,8 +11,13 @@ public final class SoundSettingsViewController: NSViewController {
     public let loadPreview = NSButton()
     public let launchPreview = NSButton()
     public let playbackStatus = NSTextField(wrappingLabelWithString:"")
+    public let automaticUpdateChecks = NSButton(checkboxWithTitle:"",target:nil,action:nil)
+    public let checkForUpdates = NSButton()
     public var onSoundChanged: ((Bool, SoundPack) -> Void)?
     public var onSoundPreview: ((SoundEvent) -> Bool)?
+    public var onAutomaticUpdatesChanged: ((Bool) -> Void)?
+    public var onCheckForUpdates: (() -> Void)?
+    private let updates = NSStackView()
 
     public init(language: InterfaceLanguage = InterfaceLanguage()) {
         self.language = language
@@ -58,7 +63,17 @@ public final class SoundSettingsViewController: NSViewController {
         note.font = .systemFont(ofSize:11); note.textColor = .secondaryLabelColor
         playbackStatus.font = .systemFont(ofSize:12)
         playbackStatus.isHidden = true
-        let stack = NSStackView(views:[heading,explanation,soundEnabled,packRow,previewLabel,previews,note,playbackStatus])
+        let updatesHeading = NSTextField(labelWithString:text("Updates", "Обновления"))
+        updatesHeading.font = heading.font
+        automaticUpdateChecks.title = text("Automatically check for updates", "Проверять обновления автоматически")
+        automaticUpdateChecks.target = self; automaticUpdateChecks.action = #selector(updateChecksChanged)
+        checkForUpdates.title = text("Check for Updates…", "Проверить обновления…")
+        checkForUpdates.bezelStyle = .rounded
+        checkForUpdates.target = self; checkForUpdates.action = #selector(checkNow)
+        [updatesHeading, automaticUpdateChecks, checkForUpdates].forEach(updates.addArrangedSubview)
+        updates.orientation = .vertical; updates.alignment = .leading; updates.spacing = 8
+        updates.isHidden = true
+        let stack = NSStackView(views:[heading,explanation,soundEnabled,packRow,previewLabel,previews,note,playbackStatus,updates])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
         stack.setCustomSpacing(20,after:explanation)
         stack.setCustomSpacing(20,after:packRow)
@@ -77,6 +92,16 @@ public final class SoundSettingsViewController: NSViewController {
         preferredContentSize = NSSize(width:480,height:360)
         configureSound(muted:false,pack:.calm)
     }
+    public func configureUpdates(automatically:Bool?) {
+        loadViewIfNeeded()
+        updates.isHidden = automatically == nil
+        automaticUpdateChecks.state = automatically == true ? .on : .off
+        preferredContentSize = NSSize(width:480,height:automatically == nil ? 360 : 470)
+    }
+    @objc private func updateChecksChanged() {
+        onAutomaticUpdatesChanged?(automaticUpdateChecks.state == .on)
+    }
+    @objc private func checkNow() { onCheckForUpdates?() }
     public func configureSound(muted:Bool,pack:SoundPack) {
         loadViewIfNeeded()
         soundEnabled.state = muted ? .off : .on
@@ -122,6 +147,7 @@ public final class SettingsWindow: NSWindowController {
     required init?(coder:NSCoder) { fatalError("Use init(language:)") }
     public func show(muted:Bool,pack:SoundPack) {
         settings.configureSound(muted:muted,pack:pack)
+        window?.setContentSize(settings.preferredContentSize)
         showWindow(nil)
         NSApp.activate(ignoringOtherApps:true)
     }

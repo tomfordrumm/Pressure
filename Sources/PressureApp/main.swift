@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let logQueue = DispatchQueue(label: "Pressure.diagnostics", qos: .utility)
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var targetName = ""
     private let sounds = SoundController()
     private lazy var settingsWindow = SettingsWindow(language:panel.language)
+    private var updater: SPUStandardUpdaterController?
     private let leaderboard = LeaderboardController(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pressure"))
     private let achievements = AchievementController(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pressure"))
     private var observers: [NSObjectProtocol] = []
@@ -35,6 +37,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logEvent("start")
         }
         NSApp.setActivationPolicy(.accessory)
+        #if !DEBUG
+        updater = SPUStandardUpdaterController(startingUpdater:true,updaterDelegate:nil,userDriverDelegate:nil)
+        panel.onCheckForUpdates = { [weak self] in self?.checkForUpdates() }
+        settingsWindow.settings.onCheckForUpdates = { [weak self] in self?.checkForUpdates() }
+        settingsWindow.settings.onAutomaticUpdatesChanged = { [weak self] enabled in
+            self?.updater?.updater.automaticallyChecksForUpdates = enabled
+        }
+        #endif
         configureMenu()
         status = NSStatusBar.system.statusItem(withLength:32)
         status.button?.target = self; status.button?.action = #selector(toggle)
@@ -119,7 +129,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem(); let appMenu = NSMenu(title:"Pressure")
         let settings = NSMenuItem(title:panel.language.text("Settings…", "Настройки…"),action:#selector(openSettings),keyEquivalent:",")
         settings.target = self
-        appMenu.addItem(settings); appMenu.addItem(.separator())
+        appMenu.addItem(settings)
+        if let updater {
+            let updates = NSMenuItem(title:panel.language.text("Check for Updates…", "Проверить обновления…"),
+                                     action:#selector(SPUStandardUpdaterController.checkForUpdates(_:)),keyEquivalent:"")
+            updates.target = updater
+            appMenu.addItem(updates)
+        }
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle:panel.language.text("Quit Pressure", "Завершить Pressure"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         appItem.submenu = appMenu; menu.addItem(appItem)
         // Keep standard text-field shortcuts available in the existing profile windows.
@@ -140,7 +157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func openSettings() {
         popover.performClose(nil)
+        settingsWindow.settings.configureUpdates(automatically:updater?.updater.automaticallyChecksForUpdates)
         settingsWindow.show(muted:sounds.settings.muted,pack:sounds.settings.pack)
+    }
+    private func checkForUpdates() {
+        popover.performClose(nil)
+        NSApp.activate(ignoringOtherApps:true)
+        updater?.checkForUpdates(nil)
     }
     private func terminate(_ reading: AppReading, force: Bool) {
         let session = TerminationSession(handle: AppTerminationTarget(reading))

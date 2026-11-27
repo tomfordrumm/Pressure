@@ -4,7 +4,7 @@
 
 ## Запуск и сборка
 
-Нужны macOS 14+ и полный Xcode с принятыми условиями. В проекте нет внешних зависимостей.
+Нужны macOS 14+ и полный Xcode с принятыми условиями. При первой сборке Xcode загрузит закреплённый Sparkle 2.10.1. Тесты SwiftPM собираются отдельно от Xcode-приложения.
 
 ```sh
 scripts/test.sh
@@ -66,13 +66,17 @@ scripts/notarize.sh
 
 ## Выпуск через GitHub Actions
 
-CI на macOS запускает тесты и собирает universal приложение из `main` и pull requests. Для проверочного прогона откройте [Release в Actions](https://github.com/tomfordrumm/Pressure/actions/workflows/release.yml), выберите `main` и нажмите Run workflow. После одобрения окружения `release` runner подпишет и нотарифицирует приложение и DMG, проверит Gatekeeper, архитектуры и checksum. По умолчанию результат проверки остаётся в журнале прогона. Для скачивания DMG и checksum из Actions включите параметр `attach_candidate`.
+CI на macOS запускает тесты и собирает universal приложение из `main` и pull requests. Для проверочного прогона откройте [Release в Actions](https://github.com/tomfordrumm/Pressure/actions/workflows/release.yml), выберите `main` и нажмите Run workflow. После одобрения окружения `release` runner подпишет и нотарифицирует приложение и DMG, проверит Gatekeeper, архитектуры, SHA-256 и подпись Sparkle. По умолчанию результат остаётся в журнале прогона. Для скачивания пакетов из Actions включите параметр `attach_candidate`.
 
 Два теста, которым нужен видимый рабочий стол, запускаются на Mac с активной графической сессией через `PRESSURE_TEST_DESKTOP=1 scripts/test.sh`. Они проверяют кадры display link и форму вступления в рейтинг.
 
-Стабильный тег `vX.Y.Z` должен указывать на коммит из `main` и совпадать с версией в `Sources/PressureApp/Info.plist`. После одобрения `release` тот же workflow публикует проверенные DMG и SHA-256 в [GitHub Releases](https://github.com/tomfordrumm/Pressure/releases). Тег отправляется после проверок выпуска из S005.
+Стабильный тег `vX.Y.Z` должен указывать на коммит из `main` и совпадать с версией в `Sources/PressureApp/Info.plist`. Увеличивайте `CFBundleVersion` с каждой версией. После одобрения `release` workflow публикует проверенные DMG, ZIP и SHA-256 в [GitHub Releases](https://github.com/tomfordrumm/Pressure/releases). Скачав ZIP обратно и сверив байты, workflow выкладывает `appcast.xml` на GitHub Pages. Тег отправляется после проверок выпуска из S005.
 
-Окружению `release` нужны секреты `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID` и `NOTARY_ISSUER_ID`. Это экспорт Developer ID Application и командный API-ключ App Store Connect для нотарификации. Ключ и сертификат runner хранит во временных файлах и удаляет после прогона.
+Окружению `release` нужны секреты `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` и `SPARKLE_PRIVATE_KEY`. Последний соответствует `SUPublicEDKey` в приложении. В локальной связке ключей он хранится под именем `com.github.tomfordrumm.pressure`. Сертификат и ключ нотарификации runner хранит во временных файлах и удаляет после прогона.
+
+## Обновления Pressure
+
+В установленной выпускной версии откройте меню «…» панели и выберите «Проверить обновления…». В настройках можно включить фоновую проверку, которая по умолчанию выключена. Sparkle загружает ленту GitHub Pages по HTTPS и проверяет подпись и номер сборки ZIP перед установкой. Для обновления с DMG сначала перенесите Pressure в Applications. До первого публичного выпуска лента недоступна.
 
 ## Смысл показателей
 

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       attach_candidate:
-        description: Upload the verified DMG as an Actions artifact
+        description: Upload the verified installer and update archive as an Actions artifact
         type: boolean
         default: false
 
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: pressure-release
   cancel-in-progress: false
 
 jobs:
@@ -33,12 +33,25 @@ jobs:
       - name: Check version and release commit
         id: release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/PressureApp/Info.plist)
+          build=$(plutil -extract CFBundleVersion raw -o - Sources/PressureApp/Info.plist)
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$build" =~ ^[1-9][0-9]*$ ]]
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             [[ "$GITHUB_REF_NAME" == "v$version" ]]
             git merge-base --is-ancestor HEAD origin/main
+            latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+            if [[ -n "$latest" ]]; then
+              previous_build=$(git show "$latest:Sources/PressureApp/Info.plist" | plutil -extract CFBundleVersion raw -o - -)
+              [[ "$previous_build" =~ ^[1-9][0-9]*$ ]]
+              if (( build <= previous_build )); then
+                echo 'New releases must increase CFBundleVersion.' >&2
+                exit 1
+              fi
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Test
@@ -51,6 +64,10 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: scripts/package-hosted-release.sh
+      - name: Sign and verify the update archive and appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: scripts/generate-appcast.sh "$(cat build/artifact-path.txt)" build/appcast.xml
       - name: Attach verified candidate to the run
         if: github.event_name == 'workflow_dispatch' && inputs.attach_candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -59,15 +76,53 @@ jobs:
           path: |
             build/Pressure-${{ steps.release.outputs.version }}.dmg
             build/Pressure-${{ steps.release.outputs.version }}.dmg.sha256
+            build/Pressure-${{ steps.release.outputs.version }}.zip
+            build/Pressure-${{ steps.release.outputs.version }}.zip.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Publish verified DMG and checksum
+      - name: Publish verified DMG, ZIP and checksums
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           PRESSURE_RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           dmg="build/Pressure-$PRESSURE_RELEASE_VERSION.dmg"
-          gh release create "$GITHUB_REF_NAME" "$dmg" "$dmg.sha256" \
+          zip="build/Pressure-$PRESSURE_RELEASE_VERSION.zip"
+          gh release create "$GITHUB_REF_NAME" "$dmg" "$dmg.sha256" "$zip" "$zip.sha256" \
             --verify-tag --title "Pressure $PRESSURE_RELEASE_VERSION" --generate-notes
+      - name: Verify published ZIP before staging the appcast
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          PRESSURE_RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          zip="Pressure-$PRESSURE_RELEASE_VERSION.zip"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            --proto '=https' --proto-redir '=https' \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$zip" \
+            --output "$RUNNER_TEMP/$zip"
+          cmp "build/$zip" "$RUNNER_TEMP/$zip"
+          mkdir -p build/pages
+          cp build/appcast.xml build/pages/
+          touch build/pages/.nojekyll
+      - name: Stage appcast for GitHub Pages
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: build/pages
+
+  deploy-appcast:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: signed-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the verified appcast
+        id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0

@@ -14,8 +14,18 @@ credential_dir=$(mktemp -d "$RUNNER_TEMP/pressure-signing.XXXXXX")
 export SIGN_KEYCHAIN="$credential_dir/pressure.keychain-db"
 export NOTARY_KEY_PATH="$credential_dir/auth-key.p8"
 certificate_path="$credential_dir/developer-id.p12"
+original_keychains=()
+while IFS= read -r keychain; do
+  keychain="${keychain#"${keychain%%[![:space:]]*}"}"
+  keychain="${keychain#\"}"
+  keychain="${keychain%\"}"
+  [[ -z "$keychain" ]] || original_keychains+=("$keychain")
+done < <(security list-keychains -d user)
 
 cleanup() {
+  if [[ ${#original_keychains[@]} -gt 0 ]]; then
+    security list-keychains -d user -s "${original_keychains[@]}" >/dev/null 2>&1 || true
+  fi
   security delete-keychain "$SIGN_KEYCHAIN" >/dev/null 2>&1 || true
   rm -rf "$credential_dir"
 }
@@ -29,6 +39,11 @@ keychain_password=$(openssl rand -hex 32)
 security create-keychain -p "$keychain_password" "$SIGN_KEYCHAIN"
 security set-keychain-settings -lut 5400 "$SIGN_KEYCHAIN"
 security unlock-keychain -p "$keychain_password" "$SIGN_KEYCHAIN"
+if [[ ${#original_keychains[@]} -gt 0 ]]; then
+  security list-keychains -d user -s "$SIGN_KEYCHAIN" "${original_keychains[@]}"
+else
+  security list-keychains -d user -s "$SIGN_KEYCHAIN"
+fi
 security import "$certificate_path" -k "$SIGN_KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" \
   -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
@@ -47,3 +62,4 @@ scripts/notarize.sh
 app=$(cat build/artifact-path.txt)
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 scripts/verify-release.sh "build/Pressure-$version.dmg"
+scripts/package-update.sh "$app"

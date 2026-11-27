@@ -22,17 +22,6 @@ trap cleanup EXIT
 hdiutil attach "$dmg" -mountpoint "$mount_dir" -nobrowse -readonly >/dev/null
 attached=true
 app="$mount_dir/Pressure.app"
-codesign --verify --deep --strict "$app"
-signature=$(codesign -dv --verbose=4 "$app" 2>&1)
-grep -q '^Authority=Developer ID Application:' <<< "$signature"
-grep -Eq 'flags=.*\(.*runtime.*\)' <<< "$signature"
-xcrun stapler validate "$app"
-spctl --assess --type execute --verbose=2 "$app"
-architectures=$(lipo -archs "$app/Contents/MacOS/Pressure" | tr ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)
-[[ "$architectures" == 'arm64 x86_64' ]]
-plist="$app/Contents/Info.plist"
-version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+"$(dirname "$0")/verify-signed-app.sh" "$app"
+version=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
 [[ "$dmg_file" == "Pressure-$version.dmg" ]]
-[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist") == com.github.tomfordrumm.pressure ]]
-[[ $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist") == 14.0 ]]
-cmp "$app/Contents/Resources/LICENSE" "$(dirname "$0")/../LICENSE"
