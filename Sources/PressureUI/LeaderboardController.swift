@@ -270,7 +270,7 @@ public final class LeaderboardController {
         }
       }
       do {
-        if HardwareClass.current() != state.hardware {
+        if readHardware() != state.hardware {
           throw PressureAPI.Failure(status: 409, code: "hardware_changed")
         }
         if batcher.needsAnchor(now: now()) {

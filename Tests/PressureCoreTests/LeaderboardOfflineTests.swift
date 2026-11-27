@@ -81,7 +81,9 @@ final class LeaderboardOfflineTests: XCTestCase {
       controller.refresh()
       await drain(controller)
     }
-    XCTAssertEqual(attempts[0], attempts[1])
+    let firstAttempt = try XCTUnwrap(attempts.first)
+    let retryAttempt = try XCTUnwrap(attempts.dropFirst().first)
+    XCTAssertEqual(firstAttempt, retryAttempt)
     XCTAssertEqual(accepted.count, 3)
     XCTAssertEqual(accepted.values.reduce(0) { $0 + $1.load + $1.idle }, 6000)
     XCTAssertTrue(try read(controller, directory).packets.isEmpty)
