@@ -20,9 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sleeping = false
     private var epoch: UInt64 = 0
     private var snapshot: Snapshot?
+    private var systemHistory = SystemHistory()
     private var termination: TerminationSession?
     private var targetName = ""
     private let sounds = SoundController()
+    private lazy var settingsWindow = SettingsWindow(language:panel.language)
     private let leaderboard = LeaderboardController(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pressure"))
     private let achievements = AchievementController(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pressure"))
     private var observers: [NSObjectProtocol] = []
@@ -33,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logEvent("start")
         }
         NSApp.setActivationPolicy(.accessory)
+        configureMenu()
         status = NSStatusBar.system.statusItem(withLength:32)
         status.button?.target = self; status.button?.action = #selector(toggle)
         popover.contentViewController = panel; popover.behavior = .transient
@@ -41,14 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         achievements.onInterval = { [weak self] in self?.leaderboard.accept($0) }
         panel.onAchievements = { [weak self] in self?.popover.performClose(nil); self?.achievements.show() }
         panel.onTerminate = { [weak self] reading, force in self?.terminate(reading, force: force) }
-        panel.configureSound(muted: sounds.settings.muted, pack: sounds.settings.pack)
-        panel.onSoundChanged = { [weak self] muted, pack in self?.sounds.settingsChanged(muted:muted,pack:pack) }
-        panel.onSoundPreview = { [weak self] event in
-            guard let self else { return }
-            if !self.sounds.play(event) {
-                self.panel.showActionStatus(self.panel.language.text("Could not play the sound.", "Не удалось воспроизвести звук."))
-            }
+        panel.onSettings = { [weak self] in self?.openSettings() }
+        settingsWindow.settings.onSoundChanged = { [weak self] muted, pack in
+            self?.sounds.settingsChanged(muted:muted,pack:pack)
         }
+        settingsWindow.settings.onSoundPreview = { [weak self] event in self?.sounds.play(event) ?? false }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { [weak self] _ in self?.render() })
         observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main) { [weak self] _ in
@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in self?.toggle() }
     }
     private func invalidate() {
+        systemHistory.reset()
         sounds.reset(); achievements.interrupt(); leaderboard.interrupt()
         epoch += 1; snapshot = nil; assessment = nil; evaluator.reset()
         worker.async { [collector] in collector.reset() }
@@ -80,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.busy = false
                 guard self.epoch == token, !self.sleeping else { return }
                 self.snapshot = result
+                self.systemHistory.record(result,now:Collector.now)
                 self.assessment = self.evaluator.evaluate(result,now:Collector.now)
                 self.achievements.consume(result,assessment:self.assessment,now:Collector.now)
                 self.loggedStale = false
@@ -96,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func render() {
         let now = Collector.now
+        systemHistory.prune(now:now)
         if snapshot?.isStale(now:now) == true {
             if !loggedStale { logEvent("stale"); loggedStale = true }
             assessment = nil; evaluator.reset(); sounds.reset(); achievements.interrupt(); leaderboard.interrupt()
@@ -106,7 +109,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let description = assessment.map { "Pressure, \($0.score)/10, \(panel.language.zone($0.zone)). \(panel.language.reason($0))" }
             ?? panel.language.text("Pressure, insufficient data", "Pressure, недостаточно данных")
         status.button?.setAccessibilityLabel(description); status.button?.toolTip = description
-        if popover.isShown { panel.render(snapshot,assessment:assessment,now:now,sleeping:sleeping) }
+        if popover.isShown {
+            panel.render(snapshot,assessment:assessment,now:now,sleeping:sleeping,history:systemHistory.samples)
+            if popover.contentSize != panel.preferredContentSize { popover.contentSize = panel.preferredContentSize }
+        }
+    }
+    private func configureMenu() {
+        let menu = NSMenu()
+        let appItem = NSMenuItem(); let appMenu = NSMenu(title:"Pressure")
+        let settings = NSMenuItem(title:panel.language.text("Settings…", "Настройки…"),action:#selector(openSettings),keyEquivalent:",")
+        settings.target = self
+        appMenu.addItem(settings); appMenu.addItem(.separator())
+        appMenu.addItem(withTitle:panel.language.text("Quit Pressure", "Завершить Pressure"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        appItem.submenu = appMenu; menu.addItem(appItem)
+        // Keep standard text-field shortcuts available in the existing profile windows.
+        let editItem = NSMenuItem(); let editMenu = NSMenu(title:panel.language.text("Edit", "Правка"))
+        for (en,ru,action,key) in [
+            ("Cut","Вырезать",#selector(NSText.cut(_:)),"x"),
+            ("Copy","Скопировать",#selector(NSText.copy(_:)),"c"),
+            ("Paste","Вставить",#selector(NSText.paste(_:)),"v"),
+            ("Select All","Выбрать всё",#selector(NSText.selectAll(_:)),"a")
+        ] {
+            editMenu.addItem(withTitle:panel.language.text(en,ru),action:action,keyEquivalent:key)
+        }
+        editItem.submenu = editMenu; menu.addItem(editItem)
+        let windowItem = NSMenuItem(); let windowMenu = NSMenu(title:panel.language.text("Window", "Окно"))
+        windowMenu.addItem(withTitle:panel.language.text("Close", "Закрыть"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        windowItem.submenu = windowMenu; menu.addItem(windowItem)
+        NSApp.mainMenu = menu; NSApp.windowsMenu = windowMenu
+    }
+    @objc private func openSettings() {
+        popover.performClose(nil)
+        settingsWindow.show(muted:sounds.settings.muted,pack:sounds.settings.pack)
     }
     private func terminate(_ reading: AppReading, force: Bool) {
         let session = TerminationSession(handle: AppTerminationTarget(reading))

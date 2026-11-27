@@ -29,7 +29,8 @@ sources=add('sources',f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647
 configIDs=[]
 for name in ['Debug','Release']:
     settings={
-      'PRODUCT_NAME':'Pressure','PRODUCT_BUNDLE_IDENTIFIER':'local.pressure.development',
+      'PRODUCT_NAME':'Pressure',
+      'PRODUCT_BUNDLE_IDENTIFIER':'local.pressure.development' if name=='Debug' else 'com.github.tomfordrumm.pressure',
       'INFOPLIST_FILE':'Sources/PressureApp/Info.plist','MACOSX_DEPLOYMENT_TARGET':'14.0',
       'SDKROOT':'macosx','ARCHS':'arm64 x86_64','ONLY_ACTIVE_ARCH':'NO','SWIFT_VERSION':'5.0',
       'SWIFT_INCLUDE_PATHS':'$(SRCROOT)/Sources/CPressure/include',

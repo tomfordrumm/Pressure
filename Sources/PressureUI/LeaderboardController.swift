@@ -52,6 +52,8 @@ public final class LeaderboardController {
   public lazy var window = LeaderboardWindow(controller: self, language: language)
   public var participating: Bool { state.participating }
   public var category: String { state.category }
+  var hardwareCategory: String? { state.hardware.category }
+  var hasSession: Bool { token != nil }
   public var nickname: String { state.nickname }
   public var recoveryCode: String { readSecret("recovery") ?? "" }
   public private(set) var message = ""
@@ -88,15 +90,10 @@ public final class LeaderboardController {
     if participating { DispatchQueue.main.async { [weak self] in self?.refresh() } }
   }
   public func show() {
-    if !participating {
-      message =
-        failedStore
-        ? language.text(
-          "Cannot read the sync queue. The original file is preserved.",
-          "Не удалось прочитать очередь. Исходный файл сохранён.")
-        : language.text(
-          "Participation is optional. Nothing is sent until you join.",
-          "Участие добровольное. До вступления ничего не отправляется.")
+    if !participating && failedStore {
+      message = language.text(
+        "Cannot read the sync queue. The original file is preserved.",
+        "Не удалось прочитать очередь. Исходный файл сохранён.")
     }
     window.showWindow(nil)
     render()
@@ -166,17 +163,23 @@ public final class LeaderboardController {
     persist()
   }
   public func join(
-    email: String, password: String, nickname: String, register: Bool, recovery: String = ""
+    email: String, password: String, nickname: String, register: Bool, recovery: String = "",
+    completion: ((Bool) -> Void)? = nil
   ) {
-    guard !busy, !failedStore else { return }
+    guard !busy, !failedStore else {
+      completion?(false)
+      return
+    }
     busy = true
     let generation = epoch
     message = language.text("Signing in…", "Входим…")
     render()
     Task { @MainActor in
+      var joined = false
       defer {
         busy = false
         render()
+        completion?(joined)
       }
       do {
         var body: [String: Any] = ["email": email, "password": password]
@@ -213,6 +216,7 @@ public final class LeaderboardController {
         try writeSecret(state.device, "device")
         try writeSecret("on", "consent")
         state.participating = true
+        joined = true
         state.nickname = nickname
         state.hardware = hardware
         state.category = r["category"] as? String ?? ""
@@ -252,6 +256,7 @@ public final class LeaderboardController {
     let generation = epoch
     let requestedTrack = track
     let requestedPeriod = period
+    render()
     Task { @MainActor in
       defer {
         busy = false
@@ -307,11 +312,7 @@ public final class LeaderboardController {
           state.packets.removeAll { $0.start < time.int64Value - 172_800_000 }
           persist()
         }
-        message =
-          rows.isEmpty
-          ? language.text(
-            "No results in this category yet.", "В этой категории пока нет результатов.")
-          : language.text("Updated just now.", "Только что обновлено.")
+        message = language.text("Updated just now.", "Только что обновлено.")
       } catch { showError(error) }
     }
   }
@@ -321,6 +322,14 @@ public final class LeaderboardController {
         message = language.text(
           "This Mac has no supported hardware category yet.",
           "Для этого Mac пока нет поддерживаемой категории железа.")
+      } else if joining && e.code == "invalid_recovery" {
+        message = language.text(
+          "Check the recovery code and try again.",
+          "Проверьте код восстановления и попробуйте ещё раз.")
+      } else if joining && e.code == "already_participating" {
+        message = language.text(
+          "Transfer requires an email without a leaderboard profile.",
+          "Для переноса нужен email, с которым ещё не создан профиль рейтинга.")
       } else if joining && e.status == 422 {
         message = language.text(
           "Check your email, password (at least 8 characters), and nickname (2–24 letters or digits).",
@@ -364,8 +373,10 @@ public final class LeaderboardController {
     rows = []
     own = nil
     season = nil
-    message = language.text("Loading…", "Загружаем…")
+    lastRead = nil
+    if participating { message = language.text("Loading…", "Загружаем…") }
     render()
+    guard participating else { return }
     if busy { retryRead = true } else { refresh() }
   }
   public func regenerateRecovery() {

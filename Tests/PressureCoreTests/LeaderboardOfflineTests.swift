@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import PressureCore
@@ -196,5 +197,68 @@ final class LeaderboardOfflineTests: XCTestCase {
     XCTAssertTrue(calls.contains("/api/auth/logout"))
     XCTAssertFalse(controller.participating)
     XCTAssertEqual(controller.recoveryCode, "")
+  }
+
+  func testGuestExploresModesAndJoinsOnlyAfterExplicitConsent() async throws {
+    _ = NSApplication.shared
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
+    var calls: [String] = []
+    let controller = LeaderboardController(
+      directory: directory, state: state, token: nil, now: { 0 }, renderUpdates: true,
+      language: InterfaceLanguage(russian: true),
+      request: { [self] path, _, _ in
+        calls.append(path)
+        if path == "/api/auth/register" { return ["token": "fixture"] }
+        return [
+          "serverTime": server, "category": state.hardware.category ?? "", "rows": [],
+          "season": server,
+        ]
+      })
+    let window = try XCTUnwrap(controller.window.window)
+    window.orderFront(nil)
+    defer {
+      if let sheet = window.attachedSheet { window.endSheet(sheet) }
+      window.orderOut(nil)
+      controller.flush()
+      try? FileManager.default.removeItem(at: directory)
+    }
+
+    func views(_ view: NSView) -> [NSView] {
+      view.isHidden ? [] : [view] + view.subviews.flatMap(views)
+    }
+    func button(_ title: String, in root: NSView) throws -> NSButton {
+      try XCTUnwrap(views(root).compactMap { $0 as? NSButton }.first { $0.title == title })
+    }
+    let main = try XCTUnwrap(window.contentView)
+    XCTAssertFalse(views(main).contains { $0 is NSSecureTextField })
+    try button("Простой", in: main).performClick(nil)
+    XCTAssertEqual(controller.track, "idle")
+    XCTAssertTrue(calls.isEmpty)
+
+    try button("Участвовать…", in: main).performClick(nil)
+    let sheet = try XCTUnwrap(window.attachedSheet)
+    let form = try XCTUnwrap(sheet.contentView)
+    func input(_ label: String) -> NSTextField? {
+      views(form).compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == label }
+    }
+    XCTAssertNil(input("Код восстановления"))
+    let transfer = try button("Перенести профиль по коду", in: form)
+    transfer.performClick(nil)
+    XCTAssertTrue(input("Код восстановления") is NSSecureTextField)
+    transfer.performClick(nil)
+    try XCTUnwrap(input("Email")).stringValue = "local@example.invalid"
+    try XCTUnwrap(input("Пароль")).stringValue = "fixture-only"
+    try XCTUnwrap(input("Ник в рейтинге")).stringValue = "Fixture"
+    let submit = try button("Создать и вступить", in: form)
+    submit.performClick(nil)
+    XCTAssertTrue(calls.isEmpty)
+    try button("Согласен отправлять данные для рейтинга", in: form).performClick(nil)
+    submit.performClick(nil)
+    await drain(controller)
+    XCTAssertTrue(controller.participating)
+    XCTAssertEqual(calls.first, "/api/auth/register")
+    XCTAssertTrue(calls.contains("/index.php?action=join"))
+    XCTAssertNil(window.attachedSheet)
   }
 }

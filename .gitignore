@@ -9,6 +9,7 @@ xcuserdata/
 .env.*
 *.pem
 *.p12
+*.p8
 *.key
 *.jsonl
 output/

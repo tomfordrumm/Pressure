@@ -1,4 +1,6 @@
 import AppKit
+import CoreImage
+import ImageIO
 import UniformTypeIdentifiers
 
 #if canImport(PressureCore)
@@ -9,14 +11,14 @@ final class PressureDocumentStack: NSStackView { override var isFlipped: Bool { 
 
 public enum AchievementCardRenderer {
   public static func illustration(_ item: Achievement) -> NSImage? {
-    if let url = Bundle.main.url(forResource: item.asset, withExtension: "png") {
-      return NSImage(contentsOf: url)
-    }
-    // SwiftPM visual tests can opt into repository assets; production uses bundle resources only.
-    if let path = ProcessInfo.processInfo.environment["PRESSURE_TEST_ASSETS"] {
-      return NSImage(contentsOfFile: path + "/" + item.asset + ".png")
-    }
-    return nil
+    illustrationURL(item).flatMap(NSImage.init(contentsOf:))
+  }
+
+  fileprivate static func illustrationURL(_ item: Achievement) -> URL? {
+    if let url = Bundle.main.url(forResource: item.asset, withExtension: "png") { return url }
+    // SwiftPM visual tests and the isolated fixture can supply the repository assets.
+    guard let path = ProcessInfo.processInfo.environment["PRESSURE_TEST_ASSETS"] else { return nil }
+    return URL(fileURLWithPath: path).appendingPathComponent(item.asset + ".png")
   }
   public static func png(_ item: Achievement, award: AchievementAward?, russian: Bool, dark: Bool)
     -> Data?
@@ -74,63 +76,157 @@ public enum AchievementCardRenderer {
   }
 }
 
+extension AchievementTrack {
+  fileprivate var galleryAccent: NSColor { self == .load ? .systemOrange : .systemTeal }
+  fileprivate var gallerySymbol: String { self == .load ? "flame.fill" : "snowflake" }
+
+  fileprivate func galleryTitle(_ language: InterfaceLanguage) -> String {
+    self == .load
+      ? language.text("Fire collection", "Коллекция огня")
+      : language.text("Frost collection", "Коллекция инея")
+  }
+}
+
+private func galleryLabel(
+  _ title: String, size: CGFloat, weight: NSFont.Weight = .regular, secondary: Bool = false
+) -> NSTextField {
+  let label = NSTextField(wrappingLabelWithString: title)
+  label.font = .systemFont(ofSize: size, weight: weight)
+  if secondary { label.textColor = .secondaryLabelColor }
+  return label
+}
+
 private final class AchievementTile: NSView {
   let item: Achievement
-  let language: InterfaceLanguage
-  let state = NSTextField(wrappingLabelWithString: "")
-  let progress = NSProgressIndicator()
-  let button = NSButton(title: "", target: nil, action: nil)
+  private let language: InterfaceLanguage
+  private let artStage = NSView()
+  private let art = NSImageView()
+  private let marker = NSImageView()
+  private let state = galleryLabel("", size: 12, secondary: true)
+  private let progress = ResourceBar()
+  private let button = NSButton()
+  private var earned = false
+  private lazy var illustrations = Self.thumbnails(item)
+  private static let grayscaleContext = CIContext()
   var open: (() -> Void)?
+
   init(_ item: Achievement, language: InterfaceLanguage) {
     self.item = item
     self.language = language
     super.init(frame: .zero)
-    wantsLayer = true
-    layer?.cornerRadius = 18
-    let art = NSImageView()
-    art.image = AchievementCardRenderer.illustration(item)
+
     art.imageScaling = .scaleProportionallyUpOrDown
+    art.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    art.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     art.setAccessibilityElement(false)
-    let title = NSTextField(wrappingLabelWithString: item.title(russian: language.russian))
-    title.font = .systemFont(ofSize: 17, weight: .semibold)
-    let condition = NSTextField(wrappingLabelWithString: item.condition(russian: language.russian))
-    condition.font = .systemFont(ofSize: 12)
-    condition.textColor = .secondaryLabelColor
-    state.font = .systemFont(ofSize: 12)
-    state.maximumNumberOfLines = 2
-    progress.isIndeterminate = false
-    progress.minValue = 0
-    progress.maxValue = item.threshold
-    progress.style = .bar
+    marker.setAccessibilityElement(false)
+    for view in [art, marker] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      artStage.addSubview(view)
+    }
+    NSLayoutConstraint.activate([
+      art.leadingAnchor.constraint(equalTo: artStage.leadingAnchor, constant: 12),
+      art.trailingAnchor.constraint(equalTo: artStage.trailingAnchor, constant: -12),
+      art.topAnchor.constraint(equalTo: artStage.topAnchor, constant: 6),
+      art.bottomAnchor.constraint(equalTo: artStage.bottomAnchor, constant: -6),
+      marker.trailingAnchor.constraint(equalTo: artStage.trailingAnchor, constant: -10),
+      marker.topAnchor.constraint(equalTo: artStage.topAnchor, constant: 10),
+      marker.widthAnchor.constraint(equalToConstant: 18),
+      marker.heightAnchor.constraint(equalToConstant: 18),
+    ])
+
+    let name = item.title(russian: language.russian)
+    let title = galleryLabel(name, size: 16, weight: .semibold)
+    let condition = galleryLabel(
+      item.condition(russian: language.russian), size: 12, secondary: true)
+    progress.setAccessibilityElement(false)
     button.title = language.text("View card", "Открыть карточку")
+    button.controlSize = .small
     button.bezelStyle = .rounded
     button.target = self
     button.action = #selector(pressed)
-    let stack = NSStackView(views: [art, title, condition, progress, state, button])
+    button.setAccessibilityLabel(language.text("View card: ", "Открыть карточку: ") + name)
+
+    let stack = NSStackView(views: [artStage, title, condition, progress, state, button])
     stack.orientation = .vertical
     stack.alignment = .leading
-    stack.spacing = 9
+    stack.spacing = 6
+    stack.setCustomSpacing(9, after: artStage)
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
-    for v in [art, title, condition, progress, state] {
-      v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    for view in [artStage, title, condition, progress, state] {
+      view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
     NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: 238), heightAnchor.constraint(equalToConstant: 358),
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+      heightAnchor.constraint(equalToConstant: 284),
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
       stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-      art.heightAnchor.constraint(equalToConstant: 156),
+      stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -10),
+      artStage.heightAnchor.constraint(equalToConstant: 134),
+      progress.heightAnchor.constraint(equalToConstant: 4),
     ])
+    showArtwork(earned: false)
   }
+
   required init?(coder: NSCoder) { fatalError() }
-  override func updateLayer() { layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor }
-  @objc func pressed() { open?() }
+
+  private static func thumbnails(_ item: Achievement) -> (color: NSImage?, gray: NSImage?) {
+    guard let url = AchievementCardRenderer.illustrationURL(item),
+      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let thumbnail = CGImageSourceCreateThumbnailAtIndex(
+        source, 0,
+        [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceThumbnailMaxPixelSize: 384,
+        ]
+          as CFDictionary)
+    else { return (nil, nil) }
+    let scale = 128 / CGFloat(max(thumbnail.width, thumbnail.height))
+    let size = NSSize(
+      width: CGFloat(thumbnail.width) * scale, height: CGFloat(thumbnail.height) * scale)
+    let input = CIImage(cgImage: thumbnail)
+    let desaturated = input.applyingFilter(
+      "CIColorControls", parameters: [kCIInputSaturationKey: 0])
+    let gray = grayscaleContext.createCGImage(desaturated, from: input.extent)
+    return (NSImage(cgImage: thumbnail, size: size), gray.map { NSImage(cgImage: $0, size: size) })
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let outline = NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 15, yRadius: 15)
+    NSColor.controlBackgroundColor.setFill()
+    outline.fill()
+    NSColor.separatorColor.withAlphaComponent(0.34).setStroke()
+    outline.lineWidth = 1
+    outline.stroke()
+    let stage = NSBezierPath(
+      roundedRect: artStage.convert(artStage.bounds, to: self), xRadius: 10, yRadius: 10)
+    let tint = earned ? item.track.galleryAccent : NSColor.labelColor
+    tint.withAlphaComponent(earned ? 0.15 : 0.055).setFill()
+    stage.fill()
+  }
+
+  private func showArtwork(earned: Bool) {
+    self.earned = earned
+    art.image = earned ? illustrations.color : illustrations.gray
+    art.alphaValue = earned ? 1 : 0.72
+    marker.image = NSImage(
+      systemSymbolName: earned ? "checkmark.seal.fill" : "lock.fill", accessibilityDescription: nil)
+    marker.contentTintColor = earned ? item.track.galleryAccent : .secondaryLabelColor
+    progress.tint = earned ? item.track.galleryAccent : .tertiaryLabelColor
+    button.isEnabled = earned
+    button.isHidden = !earned
+    needsDisplay = true
+  }
+
+  @objc private func pressed() { open?() }
+
   func update(_ value: AchievementProgress, reliable: Bool) {
     let seconds = value.seconds(item.track)
     let award = value.award(item.id)
-    progress.doubleValue = min(seconds, item.threshold)
-    button.isEnabled = award != nil
+    if earned != (award != nil) { showArtwork(earned: award != nil) }
+    progress.fraction = award != nil ? 1 : seconds / item.threshold
     if let award {
       state.stringValue =
         language.text("Earned ", "Получено ")
@@ -144,115 +240,373 @@ private final class AchievementTile: NSView {
       state.stringValue = String(
         format: language.text("%.2f of %d hours", "%.2f из %d часов"), seconds / 3600, item.hours)
     }
-    progress.setAccessibilityLabel(item.title(russian: language.russian) + ", " + state.stringValue)
-    button.setAccessibilityLabel(
-      language.text("View card: ", "Открыть карточку: ") + item.title(russian: language.russian))
+    state.setAccessibilityLabel(
+      award == nil && (seconds > 0 || !reliable)
+        ? language.text("Locked. ", "Закрыто. ") + state.stringValue : state.stringValue)
+  }
+}
+
+private enum AchievementFilter: Int, CaseIterable {
+  case all, earned, locked
+
+  func title(_ language: InterfaceLanguage) -> String {
+    switch self {
+    case .all: return language.text("Full collection", "Вся коллекция")
+    case .earned: return language.text("Earned", "Полученные")
+    case .locked: return language.text("Locked", "Закрытые")
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .all: return "square.grid.2x2"
+    case .earned: return "checkmark.seal"
+    case .locked: return "lock"
+    }
+  }
+
+  func includes(earned: Bool) -> Bool {
+    self == .all || (self == .earned ? earned : !earned)
+  }
+}
+
+private final class AchievementSection: NSStackView {
+  let tiles: [AchievementTile]
+  private let count = NSTextField(labelWithString: "")
+  private let rows = [NSStackView(), NSStackView()]
+  private var visibleIDs: [String]?
+
+  init(track: AchievementTrack, language: InterfaceLanguage) {
+    tiles = Achievement.catalog.filter { $0.track == track }.map {
+      AchievementTile($0, language: language)
+    }
+    super.init(frame: .zero)
+    orientation = .vertical
+    alignment = .leading
+    spacing = 12
+    let icon = NSImageView(
+      image: NSImage(
+        systemSymbolName: track.gallerySymbol, accessibilityDescription: nil) ?? NSImage())
+    icon.contentTintColor = track.galleryAccent
+    icon.setAccessibilityElement(false)
+    let title = NSTextField(labelWithString: track.galleryTitle(language))
+    title.font = .systemFont(ofSize: 19, weight: .semibold)
+    count.textColor = .secondaryLabelColor
+    count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    let heading = NSStackView(views: [icon, title, NSView(), count])
+    heading.distribution = .fill
+    heading.spacing = 8
+    addArrangedSubview(heading)
+    icon.widthAnchor.constraint(equalToConstant: 17).isActive = true
+    for row in rows {
+      row.spacing = 12
+      row.distribution = .fillEqually
+      addArrangedSubview(row)
+    }
+    for view in [heading] + rows {
+      view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func show(filter: AchievementFilter, awards: Set<String>) {
+    let matched = tiles.filter { filter.includes(earned: awards.contains($0.item.id)) }
+    let earnedCount = tiles.filter { awards.contains($0.item.id) }.count
+    count.stringValue = "\(earnedCount) / \(tiles.count)"
+    let ids = matched.map(\.item.id)
+    guard ids != visibleIDs else { return }
+    visibleIDs = ids
+    for row in rows {
+      for view in row.arrangedSubviews {
+        row.removeArrangedSubview(view)
+        view.removeFromSuperview()
+      }
+    }
+    for (index, row) in rows.enumerated() {
+      let items = matched.dropFirst(index * 3).prefix(3)
+      row.isHidden = items.isEmpty
+      guard !items.isEmpty else { continue }
+      items.forEach { row.addArrangedSubview($0) }
+      for _ in items.count..<3 { row.addArrangedSubview(NSView()) }
+    }
+    isHidden = matched.isEmpty
   }
 }
 
 public final class AchievementWindow: NSWindowController {
   private let language: InterfaceLanguage
-  private var tiles: [AchievementTile] = []
+  private let sections: [AchievementSection]
+  private var filters: [NSButton] = []
+  private var filter = AchievementFilter.all
   private var value = AchievementProgress()
-  private let status = NSTextField(wrappingLabelWithString: "")
+  private var earnedIDs: Set<String> = []
+  private var recentItems: [Achievement] = []
+  private let recentButtons = [NSButton(), NSButton(), NSButton()]
+  private let recentEmpty = galleryLabel("", size: 12, secondary: true)
+  private let remaining = galleryLabel("", size: 13, secondary: true)
+  private let earnedCount = galleryLabel("", size: 25, weight: .semibold)
+  private let completion = ResourceBar()
+  private let emptyGallery = galleryLabel("", size: 15, secondary: true)
+  private let status = galleryLabel("", size: 12, secondary: true)
   private let recovery = NSButton()
+  private let gallery = NSScrollView()
   private var preview: NSWindowController?
   public var onRecover: (() -> Void)?
   public var onLeaderboard: (() -> Void)?
+
   public init(language: InterfaceLanguage = InterfaceLanguage()) {
     self.language = language
+    sections = AchievementTrack.allCases.map { AchievementSection(track: $0, language: language) }
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 810, height: 760),
+      contentRect: NSRect(x: 0, y: 0, width: 1020, height: 734),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     window.title = language.text("Pressure · Achievements", "Pressure · Достижения")
-    window.minSize = NSSize(width: 810, height: 560)
+    window.minSize = NSSize(width: 880, height: 570)
     super.init(window: window)
+
     let root = NSView()
     window.contentView = root
-    let scroll = NSScrollView()
-    scroll.hasVerticalScroller = true
-    scroll.translatesAutoresizingMaskIntoConstraints = false
-    root.addSubview(scroll)
-    let stack = PressureDocumentStack()
+    let sidebar = makeSidebar()
+    configureGallery()
+    for view in [sidebar, gallery] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      root.addSubview(view)
+    }
+    NSLayoutConstraint.activate([
+      sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      sidebar.topAnchor.constraint(equalTo: root.topAnchor),
+      sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      sidebar.widthAnchor.constraint(equalToConstant: 214),
+      gallery.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+      gallery.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      gallery.topAnchor.constraint(equalTo: root.topAnchor),
+      gallery.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+    ])
+
+    for tile in sections.flatMap(\.tiles) {
+      let item = tile.item
+      tile.open = { [weak self] in self?.showCard(item) }
+    }
+    updateSidebar()
+    refreshGallery()
+    window.center()
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func sidebarButton(_ button: NSButton, title: String, symbol: String, action: Selector) {
+    button.title = title
+    button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    button.imagePosition = .imageLeading
+    button.alignment = .left
+    button.controlSize = .regular
+    button.bezelStyle = .recessed
+    button.target = self
+    button.action = action
+    button.cell?.lineBreakMode = .byTruncatingTail
+    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+  }
+
+  private func makeSidebar() -> NSVisualEffectView {
+    let sidebar = NSVisualEffectView()
+    sidebar.material = .sidebar
+    sidebar.blendingMode = .behindWindow
+    let avatar = NSImageView(
+      image: NSImage(
+        systemSymbolName: "person.crop.circle.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 38, weight: .regular)) ?? NSImage())
+    avatar.contentTintColor = .controlAccentColor
+    avatar.setAccessibilityElement(false)
+    let name = galleryLabel(language.text("My Mac", "Мой Mac"), size: 21, weight: .semibold)
+    remaining.stringValue = language.text("Achievements earned", "Получено наград")
+    completion.setAccessibilityElement(false)
+    let profile = NSStackView(views: [avatar, name, earnedCount, remaining, completion])
+    profile.orientation = .vertical
+    profile.alignment = .leading
+    profile.spacing = 3
+    profile.setCustomSpacing(8, after: avatar)
+    profile.setCustomSpacing(12, after: name)
+    profile.setCustomSpacing(9, after: remaining)
+    completion.widthAnchor.constraint(equalTo: profile.widthAnchor).isActive = true
+    completion.heightAnchor.constraint(equalToConstant: 4).isActive = true
+
+    filters = AchievementFilter.allCases.map { item in
+      let button = NSButton()
+      sidebarButton(
+        button, title: item.title(language), symbol: item.symbol,
+        action: #selector(selectFilter(_:)))
+      button.setButtonType(.pushOnPushOff)
+      button.tag = item.rawValue
+      return button
+    }
+    let navigation = NSStackView(views: filters)
+    navigation.orientation = .vertical
+    navigation.distribution = .fill
+    navigation.spacing = 2
+    for button in filters {
+      button.widthAnchor.constraint(equalTo: navigation.widthAnchor).isActive = true
+    }
+
+    let recentTitle = galleryLabel(
+      language.text("Recently earned", "Недавние награды"), size: 13, weight: .semibold)
+    recentEmpty.stringValue = language.text("No awards yet", "Пока без наград")
+    for (index, button) in recentButtons.enumerated() {
+      sidebarButton(
+        button, title: "", symbol: "checkmark.seal.fill", action: #selector(openRecent(_:)))
+      button.tag = index
+    }
+    let recent = NSStackView(views: [recentTitle, recentEmpty] + recentButtons)
+    recent.orientation = .vertical
+    recent.alignment = .leading
+    recent.spacing = 4
+    for button in recentButtons {
+      button.widthAnchor.constraint(equalTo: recent.widthAnchor).isActive = true
+    }
+
+    let rank = NSButton()
+    sidebarButton(
+      rank, title: language.text("Weekly leaderboards…", "Рейтинги недели…"),
+      symbol: "chart.bar", action: #selector(leaderboard))
+    let separator = NSBox()
+    separator.boxType = .separator
+    let stack = NSStackView(views: [profile, separator, navigation, recent, rank])
     stack.orientation = .vertical
     stack.alignment = .leading
-    stack.spacing = 18
-    stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+    stack.spacing = 17
     stack.translatesAutoresizingMaskIntoConstraints = false
-    scroll.documentView = stack
-    let title = NSTextField(labelWithString: language.text("A Mac with a story", "Mac с историей"))
-    title.font = .systemFont(ofSize: 30, weight: .bold)
-    stack.addArrangedSubview(title)
-    let note = NSTextField(
-      wrappingLabelWithString: language.text(
-        "Your collection stays on this Mac. Load and idle are playful indicators, not temperature or performance measurements.",
-        "Коллекция хранится на этом Mac. Нагрузка и простой — игровые показатели, не измерение температуры или производительности."
-      ))
-    note.maximumNumberOfLines = 3
-    stack.addArrangedSubview(note)
-    let rank = NSButton(
-      title: language.text("Weekly leaderboards…", "Недельные рейтинги…"), target: self,
-      action: #selector(leaderboard))
-    rank.bezelStyle = .rounded
-    stack.addArrangedSubview(rank)
-    status.textColor = .secondaryLabelColor
-    stack.addArrangedSubview(status)
+    sidebar.addSubview(stack)
+    for view in [profile, separator, navigation, recent, rank] {
+      view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
+      stack.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -18),
+      stack.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 24),
+      stack.bottomAnchor.constraint(lessThanOrEqualTo: sidebar.bottomAnchor, constant: -18),
+    ])
+    return sidebar
+  }
+
+  private func configureGallery() {
+    gallery.hasVerticalScroller = true
+    gallery.drawsBackground = false
+    let title = galleryLabel(
+      language.text("Achievement showcase", "Витрина достижений"), size: 30, weight: .bold)
+    let note = galleryLabel(
+      language.text("Your collection stays on this Mac.", "Коллекция хранится на этом Mac."),
+      size: 13, secondary: true)
+    let rules = language.text(
+      "Load and idle are playful indicators. Only observed time counts. Sleep and gaps never count.",
+      "Нагрузка и простой — игровые показатели. Считается только наблюдаемое время. Сон и пропуски не учитываются."
+    )
+    note.toolTip = rules
+    note.setAccessibilityHelp(rules)
+    status.isHidden = true
     recovery.title = language.text("Restore verified backup…", "Восстановить проверенную копию…")
     recovery.target = self
     recovery.action = #selector(restore)
     recovery.bezelStyle = .rounded
     recovery.isHidden = true
-    stack.addArrangedSubview(recovery)
-    for track in AchievementTrack.allCases {
-      let heading = NSTextField(
-        labelWithString: track == .load
-          ? language.text("Load · fire collection", "Нагрузка · коллекция огня")
-          : language.text("Idle · frost collection", "Простой · коллекция инея"))
-      heading.font = .systemFont(ofSize: 21, weight: .semibold)
-      stack.addArrangedSubview(heading)
-      let items = Achievement.catalog.filter { $0.track == track }
-      for start in stride(from: 0, to: items.count, by: 3) {
-        let row = NSStackView()
-        row.spacing = 12
-        for item in items[start..<start + 3] {
-          let tile = AchievementTile(item, language: language)
-          tile.open = { [weak self] in self?.showCard(item) }
-          row.addArrangedSubview(tile)
-          tiles.append(tile)
-        }
-        stack.addArrangedSubview(row)
-      }
+
+    let stack = PressureDocumentStack()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 12
+    stack.edgeInsets = NSEdgeInsets(top: 24, left: 26, bottom: 26, right: 26)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    let views = [title, note, status, recovery, emptyGallery] + sections
+    views.forEach { stack.addArrangedSubview($0) }
+    stack.setCustomSpacing(4, after: title)
+    stack.setCustomSpacing(20, after: note)
+    stack.setCustomSpacing(20, after: status)
+    for section in sections { stack.setCustomSpacing(22, after: section) }
+    gallery.documentView = stack
+    stack.widthAnchor.constraint(equalTo: gallery.contentView.widthAnchor).isActive = true
+    for view in [title, note, status, emptyGallery] + sections {
+      view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -52).isActive = true
     }
-    NSLayoutConstraint.activate([
-      scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-      scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-      scroll.topAnchor.constraint(equalTo: root.topAnchor),
-      scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-      stack.widthAnchor.constraint(equalToConstant: 786),
-      note.widthAnchor.constraint(equalToConstant: 738),
-      status.widthAnchor.constraint(equalToConstant: 738),
-    ])
-    window.center()
   }
-  required init?(coder: NSCoder) { fatalError() }
+
+  private func refreshGallery() {
+    for button in filters { button.state = button.tag == filter.rawValue ? .on : .off }
+    sections.forEach { $0.show(filter: filter, awards: earnedIDs) }
+    let empty = sections.allSatisfy(\.isHidden)
+    emptyGallery.isHidden = !empty
+    if empty {
+      emptyGallery.stringValue =
+        filter == .earned
+        ? language.text("No achievements earned yet.", "Пока нет полученных достижений.")
+        : language.text("You’ve earned the entire collection.", "Вся коллекция собрана.")
+    }
+  }
+
+  private func updateSidebar() {
+    let total = Achievement.catalog.count
+    earnedCount.stringValue = language.text(
+      "\(earnedIDs.count) of \(total)", "\(earnedIDs.count) из \(total)")
+    completion.fraction = Double(earnedIDs.count) / Double(total)
+    let catalog = Dictionary(uniqueKeysWithValues: Achievement.catalog.map { ($0.id, $0) })
+    recentItems = Array(
+      value.awards.sorted { $0.earnedAt > $1.earnedAt }
+        .compactMap { catalog[$0.id] }.prefix(recentButtons.count))
+    recentEmpty.isHidden = !recentItems.isEmpty
+    for (index, button) in recentButtons.enumerated() {
+      button.isHidden = !recentItems.indices.contains(index)
+      guard !button.isHidden else { continue }
+      let item = recentItems[index]
+      let title = item.title(russian: language.russian)
+      button.title = title
+      button.toolTip = title
+      button.image = NSImage(
+        systemSymbolName: item.track.gallerySymbol, accessibilityDescription: nil)
+      button.contentTintColor = item.track.galleryAccent
+    }
+  }
+
+  @objc private func selectFilter(_ sender: NSButton) {
+    guard let selected = AchievementFilter(rawValue: sender.tag) else { return }
+    filter = selected
+    refreshGallery()
+    gallery.contentView.scroll(to: .zero)
+    gallery.reflectScrolledClipView(gallery.contentView)
+  }
+
+  @objc private func openRecent(_ sender: NSButton) {
+    guard recentItems.indices.contains(sender.tag) else { return }
+    showCard(recentItems[sender.tag])
+  }
+
   public func update(
     _ progress: AchievementProgress, reliable: Bool, error: Bool, canRecover: Bool = false,
     newAwards: [AchievementAward] = []
   ) {
+    let awardsChanged = value.awards != progress.awards
     value = progress
-    status.stringValue =
-      error
-      ? language.text(
+    status.isHidden = !error
+    if error {
+      status.stringValue = language.text(
         "Progress could not be saved or read. Counting is paused; existing files are preserved.",
         "Не удалось прочитать или сохранить прогресс. Подсчёт приостановлен, исходные файлы сохранены."
       )
-      : language.text(
-        "Only observed time counts. Sleep and gaps never count.",
-        "Считается только наблюдаемое время. Сон и пропуски не учитываются.")
+      status.textColor = .systemRed
+    }
     recovery.isHidden = !canRecover
-    tiles.forEach { $0.update(progress, reliable: reliable && !error) }
+    for section in sections {
+      section.tiles.forEach { $0.update(progress, reliable: reliable && !error) }
+    }
+    if awardsChanged {
+      let awards = Set(Achievement.catalog.compactMap { progress.award($0.id)?.id })
+      if earnedIDs != awards {
+        earnedIDs = awards
+        refreshGallery()
+      }
+      updateSidebar()
+    }
     if !newAwards.isEmpty, window?.isVisible == true {
+      status.isHidden = false
+      status.textColor = .secondaryLabelColor
       status.stringValue =
         language.text("New achievement: ", "Новое достижение: ")
         + newAwards.compactMap { award in
@@ -266,6 +620,7 @@ public final class AchievementWindow: NSWindowController {
         ])
     }
   }
+
   @objc private func leaderboard() { onLeaderboard?() }
   @objc private func restore() {
     let alert = NSAlert()

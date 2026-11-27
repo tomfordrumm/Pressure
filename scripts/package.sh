@@ -12,6 +12,10 @@ ditto --norsrc "$app" "$stage/Pressure.app"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname "Pressure $version" -srcfolder "$stage" -format UDZO -ov "$output"
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
-  codesign --force --timestamp --sign "$SIGN_IDENTITY" "$output"
+  sign_options=(--force --timestamp --sign "$SIGN_IDENTITY")
+  if [[ -n "${SIGN_KEYCHAIN:-}" ]]; then
+    sign_options+=(--keychain "$SIGN_KEYCHAIN")
+  fi
+  codesign "${sign_options[@]}" "$output"
 fi
-shasum -a 256 "$output" > "$output.sha256"
+(cd build && shasum -a 256 "${output##*/}" > "${output##*/}.sha256")
