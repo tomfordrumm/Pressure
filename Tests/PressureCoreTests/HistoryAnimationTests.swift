@@ -134,6 +134,7 @@ final class HistoryAnimationTests: XCTestCase {
         panel.viewDidDisappear(); XCTAssertNil(panel.chartDisplayLink)
     }
     func testVisibleDisplayLinkActuallyAdvancesBetweenMeasurementPackets() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PRESSURE_TEST_DESKTOP"] == "1", "Requires a visible desktop")
         _ = NSApplication.shared
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             throw XCTSkip("The user's Reduce Motion setting intentionally disables display-link animation")

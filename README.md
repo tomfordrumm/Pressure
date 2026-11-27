@@ -68,6 +68,8 @@ scripts/notarize.sh
 
 CI на macOS запускает тесты и собирает universal приложение из `main` и pull requests. Для проверочного прогона откройте [Release в Actions](https://github.com/tomfordrumm/Pressure/actions/workflows/release.yml), выберите `main` и нажмите Run workflow. После одобрения окружения `release` runner подпишет и нотарифицирует приложение и DMG, проверит Gatekeeper, архитектуры и checksum. Ручной прогон завершится проверкой образа на runner.
 
+Два теста, которым нужен видимый рабочий стол, запускаются на Mac с активной графической сессией через `PRESSURE_TEST_DESKTOP=1 scripts/test.sh`. Они проверяют кадры display link и форму вступления в рейтинг.
+
 Стабильный тег `vX.Y.Z` должен указывать на коммит из `main` и совпадать с версией в `Sources/PressureApp/Info.plist`. После одобрения `release` тот же workflow публикует проверенные DMG и SHA-256 в [GitHub Releases](https://github.com/tomfordrumm/Pressure/releases). Тег отправляется после проверок выпуска из S005.
 
 Окружению `release` нужны секреты `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID` и `NOTARY_ISSUER_ID`. Это экспорт Developer ID Application и командный API-ключ App Store Connect для нотарификации. Ключ и сертификат runner хранит во временных файлах и удаляет после прогона.

@@ -23,7 +23,8 @@ else
   codesign --force --sign - "$app"
 fi
 codesign --verify --strict "$app"
-lipo "$app/Contents/MacOS/Pressure" -verify_arch arm64 x86_64
+architectures=$(lipo -archs "$app/Contents/MacOS/Pressure" | tr ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)
+[[ "$architectures" == 'arm64 x86_64' ]]
 printf '%s\n' "$app" > build/artifact-path.txt
-lipo -archs "$app/Contents/MacOS/Pressure"
+printf '%s\n' "$architectures"
 printf '%s\n' "$app"

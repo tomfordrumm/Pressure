@@ -28,7 +28,8 @@ grep -q '^Authority=Developer ID Application:' <<< "$signature"
 grep -Eq 'flags=.*\(.*runtime.*\)' <<< "$signature"
 xcrun stapler validate "$app"
 spctl --assess --type execute --verbose=2 "$app"
-lipo "$app/Contents/MacOS/Pressure" -verify_arch arm64 x86_64
+architectures=$(lipo -archs "$app/Contents/MacOS/Pressure" | tr ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)
+[[ "$architectures" == 'arm64 x86_64' ]]
 plist="$app/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
 [[ "$dmg_file" == "Pressure-$version.dmg" ]]

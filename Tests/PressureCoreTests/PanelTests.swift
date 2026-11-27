@@ -63,7 +63,8 @@ final class PanelTests: XCTestCase {
                 let pressureCard = try XCTUnwrap(views.compactMap { $0 as? MemoryPressureCard }.first)
                 let resource = try XCTUnwrap(views.compactMap { $0 as? ResourceChartCard }.first)
                 XCTAssertEqual(thermalCard.frame.width,resource.frame.width,accuracy:0.1)
-                XCTAssertEqual(pressureCard.frame.width,thermalCard.frame.width * 2 + 10,accuracy:0.6,"Allow one backing pixel of AppKit alignment")
+                let backingPixel = 1 / window.backingScaleFactor
+                XCTAssertEqual(pressureCard.frame.width,thermalCard.frame.width * 2 + 10,accuracy:backingPixel,"Allow one backing pixel of AppKit alignment")
                 let thermalFrame = thermalCard.convert(thermalCard.bounds,to:panel.view)
                 let pressureFrame = pressureCard.convert(pressureCard.bounds,to:panel.view)
                 XCTAssertEqual(thermalFrame.minY,pressureFrame.minY,accuracy:0.1)

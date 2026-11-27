@@ -200,6 +200,7 @@ final class LeaderboardOfflineTests: XCTestCase {
   }
 
   func testGuestExploresModesAndJoinsOnlyAfterExplicitConsent() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["PRESSURE_TEST_DESKTOP"] == "1", "Requires a desktop that can present AppKit sheets")
     _ = NSApplication.shared
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let state = LeaderboardOutbox(device: UUID().uuidString, hardware: .current())
