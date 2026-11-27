@@ -66,7 +66,7 @@ scripts/notarize.sh
 
 ## Выпуск через GitHub Actions
 
-CI на macOS запускает тесты и собирает universal приложение из `main` и pull requests. Для проверочного прогона откройте [Release в Actions](https://github.com/tomfordrumm/Pressure/actions/workflows/release.yml), выберите `main` и нажмите Run workflow. После одобрения окружения `release` runner подпишет и нотарифицирует приложение и DMG, проверит Gatekeeper, архитектуры и checksum. Ручной прогон завершится проверкой образа на runner.
+CI на macOS запускает тесты и собирает universal приложение из `main` и pull requests. Для проверочного прогона откройте [Release в Actions](https://github.com/tomfordrumm/Pressure/actions/workflows/release.yml), выберите `main` и нажмите Run workflow. После одобрения окружения `release` runner подпишет и нотарифицирует приложение и DMG, проверит Gatekeeper, архитектуры и checksum. Скачайте проверенный DMG и checksum из Artifacts этого прогона для проверки установки.
 
 Два теста, которым нужен видимый рабочий стол, запускаются на Mac с активной графической сессией через `PRESSURE_TEST_DESKTOP=1 scripts/test.sh`. Они проверяют кадры display link и форму вступления в рейтинг.
 
